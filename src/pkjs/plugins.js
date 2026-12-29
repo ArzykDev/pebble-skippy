@@ -1,6 +1,7 @@
 // The Pebble app's plugins as tools: every action becomes one, and read_source reads the rest.
 const http = require('./http');
 const dates = require('./dates');
+const gates = require('./gates');
 
 const READ_MS = 25 * 1000;
 const RUN_MS = 20 * 1000;  // the Pebble app allows no more
@@ -239,6 +240,10 @@ function riskOf(action, lang) {
 
 const showValue = (value) => (typeof value === 'object' ? JSON.stringify(value) : String(value));
 
+function announce(plugin, args, ctx) {
+  ctx.status(plugin.name, Object.keys(args).map((name) => args[name]).filter((value) => typeof value === 'string').join(', '), ICONS[((plugin.sources || [])[0] || {}).category] || 0);
+}
+
 function invoke(plugin, action, args, ctx) {
   const needed = permissionNames(action);
   const until = Date.now() + ALLOW_MS;
@@ -261,7 +266,7 @@ function invoke(plugin, action, args, ctx) {
   return permissionState(needed).then((state) => {
     if (state === 'denied') throw notAllowed(plugin);
     if (state === 'prompt') ctx.status(TEXTS[ctx.lang].allow, plugin.name, 0);
-    else ctx.status(plugin.name, Object.keys(args).map((name) => args[name]).filter((value) => typeof value === 'string').join(', '), ICONS[((plugin.sources || [])[0] || {}).category] || 0);
+    else announce(plugin, args, ctx);
     return attempt();
   }).then((result) => {
     if (result.ok) return { content: String(result.text || 'Done.').slice(0, MAX_TEXT) };
@@ -275,16 +280,33 @@ function invoke(plugin, action, args, ctx) {
 
 function act(plugin, action, args, ctx) {
   const question = riskOf(action, ctx.lang);
+  const opening = gates.opening(wordsOf(action.name), args);
+  if (question || !opening || !serves(plugin, 'home', opening.item)) return actOnceSure(question, plugin, action, args, ctx);
+  let isAll = false;
+  announce(plugin, args, ctx);
+  return read(`home/${opening.item}`, plugin, undefined, ctx).then((instances) => {
+    isAll = instances.length > 0 && instances.length < MAX_INSTANCES;
+    return instances;
+  }).catch((error) => {
+    if (ctx.signal.reason) throw error;
+    return [];
+  }).then((instances) => {
+    const names = gates.reached(instances, isAll, args);
+    return actOnceSure(names.length ? opening[ctx.lang] : '', plugin, action, args, ctx, names.join(', '));
+  });
+}
+
+function actOnceSure(question, plugin, action, args, ctx, about) {
   if (!question) return invoke(plugin, action, args, ctx);
   // The arguments as they will be sent, not the model's word for them. The app and the short ones
   // come first, because the end of a long message may not fit on the watch.
-  const what = Object.keys(args).map((name) => showValue(args[name]).replace(/\s+/g, ' '))
+  const what = about || Object.keys(args).map((name) => showValue(args[name]).replace(/\s+/g, ' '))
     .sort((one, other) => one.length - other.length).join(', ');
   return ctx.confirm(question, [plugin.name, what].filter(Boolean).join('\n')).then((answer) => {
     if (answer === true) return invoke(plugin, action, args, ctx);
     return {
       content: answer === false
-        ? 'Not done: the user said no on the watch. Do not try again.'
+        ? `Not done, nothing has changed: the user said no${about ? ` to ${about}` : ''} on the watch. Do not try it again.`
         : 'Not done: the watch asked the user to confirm it and got no answer.'
     };
   });

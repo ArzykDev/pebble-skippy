@@ -98,13 +98,14 @@ test('a source is read once and closed, two plugins with the same one are told a
 
 test('an action runs with the arguments as given and reports what the plugin says', async (t) => {
   const replies = [{ ok: true, text: 'Kuchyň off.' }, { ok: false, code: 'INVALID_ARGS', message: 'No room called kuchyni.' }, { ok: false, code: 'TIMEOUT' }];
-  const { phone, ctx, run } = setup(t, { plugins: [HOME], invoke: (request, number) => replies[number - 1] });
+  const devices = [{ instanceId: 'light.kitchen', properties: { name: short('Kuchyň') } }];
+  const { phone, ctx, run } = setup(t, { plugins: [HOME], sources: { 'home/device': devices }, invoke: (request, number) => replies[number - 1] });
   assert.deepStrictEqual(await run('home_assistant__set_on', { name: 'Kuchyň', on: false }), { content: 'Kuchyň off.' });
   assert.strictEqual(ctx.started, 1);
   assert.deepStrictEqual(phone.invoked[0], { plugin: HOME.uuid, action: 'set_on', args: { name: 'Kuchyň', on: false }, timeoutMs: 20000 });
   assert.deepStrictEqual(ctx.statuses, [['Home Assistant', 'Kuchyň', 7]]);
-  assert.deepStrictEqual(await run('home_assistant__set_on', { on: true }), { content: 'INVALID_ARGS: No room called kuchyni.', isError: true });
-  assert.match((await run('home_assistant__set_on', { on: true })).content, /may have happened/);
+  assert.deepStrictEqual(await run('home_assistant__set_on', { name: 'kuchyni', on: true }), { content: 'INVALID_ARGS: No room called kuchyni.', isError: true });
+  assert.match((await run('home_assistant__set_on', { name: 'Kuchyň', on: true })).content, /may have happened/);
   assert.deepStrictEqual(ctx.questions, []);
   await run('home_assistant__run_automation', {});
   assert.deepStrictEqual(ctx.questions, [], 'destructive alone does not ask, as in Index');
@@ -122,6 +123,76 @@ test('a risky action waits for the watch', async (t) => {
     assert.match(result.content, /^Not done/);
   }
   assert.deepStrictEqual([phone.invoked.length, ctx.started], [2, 2]);
+});
+
+test('opening a garage door or a gate waits for the watch, whatever it is meant by', async (t) => {
+  const device = (id, type, name, room) => ({ instanceId: id, properties: { name: short(name), type: short(type), room: short(room) } });
+  const devices = [
+    device('cover.vrata', 'cover', 'Garážová vrata', 'Garáž'), device('cover.shelly_2', 'cover', 'Hlavní brána', 'Dvůr'),
+    device('cover.roleta', 'cover', 'Roleta', 'Obývák'), device('switch.gate1', 'outlet', 'Gate1', 'Dvůr'),
+    device('switch.garaz', 'switch', 'Osvětlení garáže', 'Garáž'), device('switch.kavovar', 'switch', 'Kávovar', 'Kuchyň'),
+    device('light.garaz', 'light', 'Garáž', 'Garáž')
+  ];
+  const automations = [device('script.prijezd', 'script', 'Otevřít vrata a rozsvítit světla'), device('scene.kino', 'scene', 'Kino')];
+  const HOUSE = Object.assign({}, HOME, {
+    sources: [{ category: 'home', items: ['device', 'automation'], properties: { name: ['shortText'] } }],
+    actions: ['set_on', 'toggle', 'run_automation', 'turn_on', 'activate_scene'].map((name) => ({ name: name }))
+  });
+  const all = { 'home/device': (subscription) => subscription.onData({ instances: devices }), 'home/automation': automations };
+  const sources = Object.assign({}, all);
+  const { phone, ctx, run } = setup(t, { plugins: [HOUSE], sources: sources });
+  const asked = async (args, action) => {
+    ctx.questions = [];
+    await run(`home_assistant__${action || 'set_on'}`, args);
+    return ctx.questions.map((question) => question.join(' ').replace('Home Assistant\n', '')).join();
+  };
+  for (const [args, answer, action] of [
+    [{ on: true, name: 'vrata' }, 'Otevřít? Garážová vrata'],
+    [{ on: true, name: 'hlavní' }, 'Otevřít? Hlavní brána'],
+    [{ on: true, instanceId: 'cover.shelly_2' }, 'Otevřít? Hlavní brána'],
+    [{ on: true, name: 'cover.shelly_2' }, 'Otevřít? Hlavní brána'],
+    [{ on: true, type: 'cover' }, 'Otevřít? Garážová vrata, Hlavní brána'],
+    [{ on: true, name: 'all blinds' }, 'Otevřít? Garážová vrata, Hlavní brána'],
+    [{ on: true, room: 'garáž' }, 'Otevřít? Garážová vrata'],
+    [{ on: true, name: 'the gate1 plug' }, 'Otevřít? Gate1'],
+    [{ on: false, name: 'vrata' }, 'Přepnout? Garážová vrata', 'toggle'],
+    [{ name: 'vrata' }, 'Otevřít? Garážová vrata', 'turn_on'],
+    [{ name: 'Gate1' }, 'Spustit? Gate1', 'activate_scene'],
+    [{ name: 'otevřít vrata script' }, 'Spustit? Otevřít vrata a rozsvítit světla', 'run_automation'],
+    [{ on: true, name: 'Roleta' }, ''],
+    [{ on: true, room: 'Obývák', type: 'blinds' }, ''],
+    [{ on: true, name: 'Osvětlení garáže' }, ''],
+    [{ on: true, name: 'garáž' }, '', 'set_on'],
+    [{ on: true, name: 'Kávovar' }, ''],
+    [{ name: 'kino' }, '', 'run_automation']
+  ]) assert.strictEqual(await asked(args, action), answer, JSON.stringify(args));
+
+  const looked = phone.subscribed.length;
+  for (const args of [{ on: false, name: 'vrata' }, { on: true, room: 'Garáž', type: 'light' }, { on: true, item: 'room_lights', instanceId: 'garaz' }]) {
+    assert.strictEqual(await asked(args), '', JSON.stringify(args));
+  }
+  assert.strictEqual(phone.subscribed.length, looked, 'closing and lights do not wait for the devices');
+
+  // The gate may be among those that are missing.
+  const many = Array.from({ length: 199 }, (_, i) => device(`light.l${i}`, 'light', `Lampa ${i}`, 'Kuchyň'));
+  for (const source of [(subscription) => subscription.onError({ code: 'PLUGIN_UNAVAILABLE' }), [], many.concat(devices[5])]) {
+    sources['home/device'] = source;
+    assert.strictEqual(await asked({ on: true, name: 'hlavní' }), 'Otevřít? hlavní');
+    assert.strictEqual(await asked({ on: true, room: 'Dvůr', type: 'cover' }), 'Otevřít? Dvůr, cover');
+    assert.strictEqual(await asked({ on: true, instanceId: 'cover.shelly_2' }), 'Otevřít? cover.shelly_2');
+    assert.strictEqual(await asked({ on: true, instanceId: 'switch.kavovar' }), '');
+  }
+  assert.strictEqual(await asked({ on: true, name: 'kávovar' }), '', 'known to be harmless');
+
+  sources['home/device'] = all['home/device'];
+  const before = phone.invoked.length;
+  ctx.answer = false;
+  assert.match((await run('home_assistant__set_on', { on: true, name: 'vrata' })).content, /^Not done, .* no to Garážová vrata/);
+  sources['home/device'] = () => ctx.signal.cancel(new Error('cancelled'));
+  ctx.answer = true;
+  await run('home_assistant__set_on', { on: true, name: 'vrata' }).catch(() => {});
+  assert.strictEqual(phone.invoked.length, before);
+  assert.strictEqual(phone.open, 0);
 });
 
 test('permissions: the watch says when the phone is asking, a refusal is final', async (t) => {

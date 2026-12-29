@@ -33,7 +33,11 @@ There is no server of ours.
   `requiresConfirmation` and those with a verb like unlock, delete, send or pay
   in the name. The watch shows the arguments as they will be sent, the short ones
   first. `destructive` alone does not ask: Home Assistant marks every scene with
-  it. Neither do doors and gates that Home Assistant opens like blinds.
+  it. Garage doors and gates ask too. Home Assistant opens them like blinds and
+  does not say which is which, so before anything opens `gates.js` looks up the
+  devices and goes by their names and rooms. The Pebble app hands over 200 at most;
+  in a larger home, or when they cannot be read, it asks about everything that is
+  not known to be harmless.
 - **Watches:** emery (Time 2) first, gabbro (Round 2) and flint (2 Duo) from the
   same code. The older microphone watches could follow. No aplite (no mic).
 - **Languages:** interface in Czech and English; answers in the language spoken.
@@ -129,6 +133,7 @@ src/pkjs/anthropic.js  adapter: Anthropic Messages API
 src/pkjs/openai.js     adapter: Chat Completions (OpenRouter, Gemini, OpenAI, custom)
 src/pkjs/tools.js      own tools, and all tools on offer for a question
 src/pkjs/plugins.js    actions and sources of installed plugins as tools, permissions
+src/pkjs/gates.js      which garage doors and gates an action would open
 src/pkjs/card.js       show_card, the model's own list or value
 src/pkjs/weather.js    weather tool and card, from the plugin that serves it
 src/pkjs/calendar.js   calendar tool and card, likewise

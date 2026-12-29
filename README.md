@@ -21,9 +21,9 @@ server.
 - [Plugins](https://developer.repebble.com/guides/plugins/preview/) installed in
   the Pebble app: what they know and what they can do, such as lights and locks
   in Home Assistant or new tasks in Todoist. Unlocking, deleting,
-  sending and paying wait for a button on the watch.
-  Scenes, automations and whatever Home Assistant opens and closes, such as
-  blinds, a garage door or a gate, run at once
+  sending, paying and opening a garage door or a gate wait for a button on the
+  watch. A door is known by its Czech or English name, such as "vrata" or
+  "gate". Blinds and other scenes and automations run at once
 - Cards for the weather now, over several days or by the hour, for the calendar,
   and for any other list or value the model finds worth showing, such as which
   lights are on
