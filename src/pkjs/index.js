@@ -1,6 +1,7 @@
 const agent = require('./agent');
 const http = require('./http');
 const link = require('./link');
+const pins = require('./pins');
 const settings = require('./settings');
 
 let running = null;
@@ -48,6 +49,7 @@ Pebble.addEventListener('ready', () => {
 Pebble.addEventListener('appmessage', (event) => {
   const payload = event.payload;
   if (payload.OP === link.OP.ASK) onAsk(payload);
+  else if (payload.OP === link.OP.CLOCKS) pins.sync(payload.CLOCKS);
   else if (!running || payload.SEQ !== running.seq) return;
   else if (payload.OP === link.OP.CANCEL) stopRunning();
   else if (payload.OP === link.OP.CLOCK_RESULT) running.clockResult(payload.KIND);

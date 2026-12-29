@@ -15,7 +15,8 @@ provider. There is no Skippy server.
   offers one
 - Currency (daily rates from [Frankfurter](https://frankfurter.dev)), unit and
   other calculations, shown in large type
-- Timers, alarms and reminders that ring on the watch without the phone
+- Timers, alarms and reminders that ring on the watch without the phone; alarms
+  and reminders also show in the timeline
 - A home screen with what is due next and the last answer
 - Follow-up questions for five minutes, then a fresh start
 - Three looks (Stone, Bars, Sphere), accent colour and dark mode taken from the

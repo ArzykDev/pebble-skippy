@@ -20,6 +20,8 @@ There is no server of ours.
 - **Conversation:** a follow-up within 5 minutes continues it, then it starts
   fresh. No history screen.
 - **Timers and alarms live on the watch**, so they ring without the phone.
+- **PebbleOS first:** what the system already has a place for goes there. Alarms
+  and reminders are also pins in the timeline; Skippy still does the ringing.
 - **Risky actions** (unlock, delete, message someone) will wait for a button on
   the watch. Nothing in 0.1 is risky, so that screen comes with plugins.
 - **Watches:** emery (Time 2) first, gabbro (Round 2) and flint (2 Duo) from the
@@ -57,6 +59,7 @@ Watch to phone:
 | 1 | ASK | `SEQ`, `TEXT` the transcript, `CLOCKS` see below |
 | 2 | CANCEL | `SEQ` |
 | 3 | CLOCK_RESULT | `SEQ`, `KIND` 0 ok, 1 time already passed, 2 list full, 3 no such item |
+| 4 | CLOCKS | `CLOCKS` see below; at every start and after every change |
 
 `CLOCKS` lists what is set, one per line: `id<TAB>kind<TAB>unix seconds<TAB>label`.
 Kinds: 1 timer, 2 alarm, 3 reminder. Empty string when nothing is set.
@@ -80,6 +83,11 @@ Phone to watch:
 - ANSWER comes with `MORE` for each card, as soon as a tool produced it, and
   once more with the finished text and the last card.
 - The phone gives up after 75 s, the watch after 90 s.
+- CLOCKS has the whole list, and the phone brings the timeline in line with it.
+  A pin's "cancel" action opens the app with a launch code: the item's time
+  shifted left by 8 bits, plus its id. "Remove", which the Pebble app adds
+  to every pin, only hides the pin. A change made just before Skippy closes, or
+  without the phone, reaches the timeline at the next start.
 
 ## Phone side
 
@@ -92,6 +100,7 @@ src/pkjs/providers.js  provider table (URL, default model, quirks)
 src/pkjs/anthropic.js  adapter: Anthropic Messages API
 src/pkjs/openai.js     adapter: Chat Completions (OpenRouter, Gemini, OpenAI, custom)
 src/pkjs/tools.js      tool definitions and what they do
+src/pkjs/pins.js       alarms and reminders in the timeline
 src/pkjs/calc.js       arithmetic parser
 src/pkjs/http.js       XHR with a real timeout
 config.html            settings page, bundled in the app

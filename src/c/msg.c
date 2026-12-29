@@ -8,7 +8,7 @@
 #define PHONE_JS_MS 12000
 #define RETRIES 2
 
-enum { OP_ASK = 1, OP_CANCEL, OP_CLOCK_RESULT, OP_SETTINGS = 10, OP_STATUS, OP_ANSWER, OP_ERROR, OP_CLOCK_ADD, OP_CLOCK_REMOVE };
+enum { OP_ASK = 1, OP_CANCEL, OP_CLOCK_RESULT, OP_CLOCKS, OP_SETTINGS = 10, OP_STATUS, OP_ANSWER, OP_ERROR, OP_CLOCK_ADD, OP_CLOCK_REMOVE };
 
 static MsgHandlers s_handlers;
 static int32_t s_seq;
@@ -22,7 +22,7 @@ static char s_question[512];
 
 // What still has to go out. One slot each is enough: a new question replaces the old one, and
 // the phone waits for a clock result before it sends the next clock message.
-static bool s_send_ask, s_send_cancel;
+static bool s_send_ask, s_send_cancel, s_send_clocks;
 static int s_send_result = -1;
 static int s_sent_op;
 static int32_t s_sent_seq;
@@ -47,7 +47,7 @@ static void prv_expect(uint32_t ms) {
 
 static void prv_pump(void) {
   if (s_sending || !s_js_ready) return;
-  int op = s_send_result >= 0 ? OP_CLOCK_RESULT : s_send_cancel ? OP_CANCEL : s_send_ask ? OP_ASK : 0;
+  int op = s_send_result >= 0 ? OP_CLOCK_RESULT : s_send_cancel ? OP_CANCEL : s_send_ask ? OP_ASK : s_send_clocks ? OP_CLOCKS : 0;
   DictionaryIterator *out;
   if (!op || app_message_outbox_begin(&out) != APP_MSG_OK) return;
   dict_write_uint8(out, MESSAGE_KEY_OP, op);
@@ -55,16 +55,17 @@ static void prv_pump(void) {
   dict_write_int32(out, MESSAGE_KEY_SEQ, op == OP_CANCEL ? s_seq - 1 : s_seq);
   if (op == OP_CLOCK_RESULT) {
     dict_write_uint8(out, MESSAGE_KEY_KIND, s_send_result);
-  } else if (op == OP_ASK) {
-    static char s_clocks[1000];
+  } else if (op != OP_CANCEL) {
+    static char s_clocks[CLOCK_MAX * (CLOCK_LABEL + 18) + 1];  // 18 for the numbers, tabs and line break
     clock_list(s_clocks, sizeof(s_clocks));
-    dict_write_cstring(out, MESSAGE_KEY_TEXT, s_question);
+    if (op == OP_ASK) dict_write_cstring(out, MESSAGE_KEY_TEXT, s_question);
     dict_write_cstring(out, MESSAGE_KEY_CLOCKS, s_clocks);
   }
   if (app_message_outbox_send() == APP_MSG_OK) {
     s_sending = true;
     s_sent_op = op;
     s_sent_seq = s_seq;
+    if (op == OP_CLOCKS) s_send_clocks = false;  // a change from now on has to go out again
   }
 }
 
@@ -86,6 +87,7 @@ static void prv_retry(void *context) {
 
 static void prv_not_sent(DictionaryIterator *iter, AppMessageResult reason, void *context) {
   s_sending = false;
+  if (s_sent_op == OP_CLOCKS) s_send_clocks = true;
   if (s_retries++ < RETRIES) {
     app_timer_register(500, prv_retry, NULL);
     return;
@@ -200,4 +202,10 @@ void msg_cancel(void) {
   s_seq++;
   s_send_cancel = !never_left;
   prv_pump();
+}
+
+void msg_clocks(void) {
+  s_send_clocks = true;
+  // Later, because a change the phone asked for is answered first.
+  app_timer_register(0, prv_retry, NULL);
 }

@@ -709,3 +709,7 @@ void ui_push(void) {
   });
   window_stack_push(s_window, true);
 }
+
+bool ui_idle(void) {
+  return s_view == VIEW_HOME && window_stack_get_top_window() == s_window;
+}

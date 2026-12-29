@@ -31,3 +31,5 @@ void msg_init(MsgHandlers handlers);
 // Sends a question and makes any earlier one stale.
 void msg_ask(const char *text);
 void msg_cancel(void);
+// Tells the phone what is set now, as soon as it listens.
+void msg_clocks(void);

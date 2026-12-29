@@ -7,6 +7,7 @@
 #define PULSE_MS 2500
 #define PULSES 72  // three minutes, then it only counts
 #define SNOOZE_S 300
+#define LEAVE_MS 2000
 
 static Window *s_window;
 static Layer *s_canvas;
@@ -91,12 +92,25 @@ static void prv_close(ClickRecognizerRef recognizer, void *context) {
   }
 }
 
+static void prv_leave(void *context) {
+  if (!ui_idle()) return;
+  exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);
+  window_stack_pop_all(true);
+}
+
 // A timer starts over, an alarm or reminder comes back in five minutes.
 static void prv_repeat(ClickRecognizerRef recognizer, void *context) {
   const ClockItem *item = &s_items[s_count - 1];
   int32_t length = item->kind == CLOCK_TIMER && item->duration > 0 ? item->duration : SNOOZE_S;
-  if (clock_add(item->kind, time(NULL) + length, item->duration, item->label) == CLOCK_OK) prv_close(NULL, NULL);
-  else vibes_double_pulse();
+  if (clock_add(item->kind, time(NULL) + length, item->duration, item->label) != CLOCK_OK) {
+    vibes_double_pulse();
+  } else if (s_count == 1 && launch_reason() == APP_LAUNCH_WAKEUP) {
+    // Home shows the new time for a moment, and the phone hears of it for the timeline.
+    window_stack_remove(s_window, true);
+    app_timer_register(LEAVE_MS, prv_leave, NULL);
+  } else {
+    prv_close(NULL, NULL);
+  }
 }
 
 static void prv_silence(ClickRecognizerRef recognizer, void *context) {

@@ -1,5 +1,6 @@
 #include "clock.h"
 #include "app.h"
+#include "msg.h"
 
 #define PERSIST_ITEMS 10  // and the keys after it
 #define PER_KEY 4         // a persist key holds 256 bytes
@@ -38,6 +39,7 @@ static void prv_save(void) {
     else persist_delete(PERSIST_ITEMS + k);
   }
   prv_arm();
+  msg_clocks();
 }
 
 static void prv_remove_at(int index) {

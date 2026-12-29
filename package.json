@@ -88,6 +88,11 @@
         "name": "ReadWatchSettings",
         "reason": "To match your watch's accent colour and dark mode",
         "required": false
+      },
+      {
+        "name": "Timeline",
+        "reason": "To show your reminders and alarms in the timeline",
+        "required": false
       }
     ],
     "messageKeys": [

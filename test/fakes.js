@@ -14,6 +14,9 @@ function boot(options) {
     requests: [],
     sent: [],
     logs: [],
+    pins: new Map(),
+    // What the user said about the Timeline permission. Without it a pin is lost without an error.
+    timeline: 'granted',
     subscription: null,
     // Returns {status, body}, 'error', 'blocked' or 'hang'.
     server: setup.server || (() => 'error'),
@@ -68,6 +71,8 @@ function boot(options) {
 
   global.Pebble = {
     addEventListener: (name, listener) => { listeners[name] = listener; },
+    insertTimelinePin: (pin) => { if (phone.timeline === 'granted') phone.pins.set(pin.id, pin); },
+    deleteTimelinePin: (id) => phone.pins.delete(id),
     sendAppMessage: (message, ok, fail) => {
       phone.sent.push(message);
       Promise.resolve().then(() => {
