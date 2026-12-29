@@ -1,7 +1,7 @@
 #include "orb.h"
 #include "app.h"
 
-#define FRAME_MS 33
+#define FRAME_MS PBL_IF_COLOR_ELSE(33, 66)  // drawing one takes about 35 ms on flint
 #define TRANSITION_S 0.38f
 #define IDLE_S 5  // a still orb after this saves the battery
 #define TAU 6.2831853f
