@@ -54,16 +54,13 @@ or with headers of its own. Then switch on the tools you want. A server with up 
 20 tools starts with all of them on, a larger one with none, because every tool
 that is on is described to the model with every question.
 
-- **Todoist**, to read and finish tasks, which its plugin cannot do: address
-  `https://ai.todoist.net/mcp`, token from todoist.com under Settings,
-  Integrations, Developer. Good ones to start with are Find Tasks By Date, Find
-  Tasks, Add Tasks, Complete Tasks and Reschedule Tasks.
-- **Rohlík**: address `https://mcp.rohlik.cz/mcp`, no token, and two headers,
-  `rhl-email: …` and `rhl-pass: …`, with your e-mail and password. This is
-  [their older way of signing in](https://www.rohlik.cz/stranka/rohlik-mcp-server)
-  and has not been tried with Skippy.
+Todoist's server can read and finish tasks, which its plugin cannot do. Its address
+is `https://ai.todoist.net/mcp`, and the token is on todoist.com under Settings,
+Integrations, Developer, which is easier to reach on a computer than on a phone.
+Good tools to start with are Find Tasks By Date, Find Tasks, Add Tasks, Complete
+Tasks and Reschedule Tasks.
 
-What does not work: servers that only let you sign in through a browser, the old
+What does not work: servers that only let you sign in through a browser, such as Rohlík, the old
 HTTP+SSE transport, tools that ask something back, and pictures in replies. The
 model gets at most 120 tools in total, the plugins first. The list of a server's
 tools is read again once a day. To change an address or a token, remove the server
