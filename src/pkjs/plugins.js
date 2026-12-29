@@ -9,6 +9,8 @@ const ALLOW_MS = 30 * 1000;
 const MAX_INSTANCES = 200;  // here as well
 const MAX_TEXT = 30000;  // 200 sensors of a home with long names
 const MAX_DESCRIPTION = 1000;  // OpenAI refuses a question with a longer one than 1024
+const MAX_DEPTH = 6;  // of a schema, because a definition can contain itself
+const MAX_POINTERS = 4;  // from one definition to the next
 // shortcut: plugins past this number of tools are left out; load tools by group if that ever shows.
 const MAX_TOOLS = 100;
 const DAY_S = 24 * 3600;
@@ -22,7 +24,10 @@ const NOT_READ = /^(weather\/location|calendar\/event|phone\/find_my_phone|prefe
 // Asked about on the watch even when the plugin does not call for it.
 const RISKY = {
   unlock: 'Odemknout', disarm: 'Vypnout alarm', delete: 'Smazat', remove: 'Smazat', send: 'Odeslat',
-  reply: 'Odpovědět', call: 'Zavolat', pay: 'Zaplatit', buy: 'Koupit', order: 'Objednat'
+  reply: 'Odpovědět', call: 'Zavolat', pay: 'Zaplatit', buy: 'Koupit', order: 'Objednat',
+  cancel: 'Zrušit', clear: 'Smazat', submit: 'Odeslat', post: 'Odeslat', forward: 'Přeposlat',
+  erase: 'Smazat', uninstall: 'Odinstalovat', restore: 'Obnovit',
+  purchase: 'Koupit', payment: 'Zaplatit', checkout: 'Zaplatit', transfer: 'Převést', refund: 'Vrátit peníze'
 };
 
 const ICONS = { reminders: 3, calendar: 5, weather: 6, home: 7 };
@@ -31,6 +36,9 @@ const TEXTS = {
   en: { allow: 'Allow it on your phone' },
   cs: { allow: 'Povol to v telefonu' }
 };
+
+// Leaves no half of an emoji at the end, because Anthropic refuses the whole question over one.
+const cut = (text, length) => text.slice(0, length).replace(/[\uD800-\uDBFF]$/, '');
 
 function installed() {
   return typeof Pebble.enumeratePlugins === 'function' ? Pebble.enumeratePlugins() : [];
@@ -113,7 +121,7 @@ function describeAll(instances) {
   let length = 0;
   instances.map(describe).every((line) => {
     length += line.length;
-    if (length <= MAX_TEXT || !lines.length) lines.push(line.slice(0, MAX_TEXT));
+    if (length <= MAX_TEXT || !lines.length) lines.push(cut(line, MAX_TEXT));
     return length <= MAX_TEXT;
   });
   if (lines.length < instances.length || instances.length === MAX_INSTANCES) {
@@ -188,8 +196,8 @@ function readTool(plugins) {
   const names = Object.keys(sources);
   return [{
     name: 'read_source',
-    description: `Look at what the apps on the phone know right now. The sources and what each tells:\n${
-      names.map((name) => `- ${name} (${sources[name].plugin.name}): ${sources[name].properties.join(', ')}`).join('\n')}`.slice(0, MAX_DESCRIPTION),
+    description: cut(`Look at what the apps on the phone know right now. The sources and what each tells:\n${
+      names.map((name) => `- ${name} (${sources[name].plugin.name}): ${sources[name].properties.join(', ')}`).join('\n')}`, MAX_DESCRIPTION),
     schema: {
       type: 'object',
       properties: { source: { type: 'string', enum: names } },
@@ -208,40 +216,146 @@ function readTool(plugins) {
 
 // ---- acting
 
+// Gemini refuses the whole question over an object that does not say what is in it, so such an object
+// goes as text, and `unpack` turns it back.
+const AS_TEXT = 'A JSON object, as text.';
+const isAsText = (schema) => (schema.description || '').slice(-AS_TEXT.length) === AS_TEXT;
+const addText = (out, text) => { out.description = [out.description, text].filter(Boolean).join(' '); };
+
 // What every provider takes. Anthropic refuses the whole question over an anyOf, oneOf or allOf at
-// the top of one tool's schema; the plugin checks its arguments itself anyway.
-function simplify(schema) {
-  const variants = (schema.anyOf || schema.oneOf || []).filter((variant) => variant.type && variant.type !== 'null');
-  const from = Object.assign({}, variants[0], schema);
+// the top of one tool's schema, or over a property with an unusual name, and Gemini over an enum that
+// is not of words or an array without items; the plugin or the server checks its arguments itself
+// anyway. `root` has what a $ref points to, and `above` the ones this is in.
+function simplify(schema, root, level, above) {
+  const depth = level || 0;
+  if (!schema || typeof schema !== 'object' || depth > MAX_DEPTH) return {};
+  const whole = root || schema;
+  // Together with what it points to and the parts of its allOf, which can go on in the same way.
+  const resolved = (part, left) => {
+    const ref = String((part && part.$ref) || '');
+    const target = ref.charAt(0) === '#' && ref.split('/').slice(1).reduce((at, key) => at && at[key], whole);
+    const more = left ? [target].concat((part && part.allOf) || []).filter(Boolean) : [];
+    const parts = more.map((one) => resolved(one, left - 1)).concat(part);
+    const joined = Object.assign({}, ...parts);
+    if (more.length && joined.properties) {
+      joined.properties = Object.assign({}, ...parts.map((one) => one.properties));
+      joined.required = [].concat(...parts.map((one) => one.required || []));
+    }
+    return joined;
+  };
+  const base = resolved(schema, MAX_POINTERS);
+  // The alternatives, also those of an alternative. One can contain itself.
+  const flat = (part, left) => {
+    const one = resolved(part, MAX_POINTERS);
+    const own = left && (one.anyOf || one.oneOf);
+    return own ? [].concat(...own.map((other) => flat(other, left - 1))) : [one];
+  };
+  const variants = [].concat(...(base.anyOf || base.oneOf || []).map((part) => flat(part, 3)))
+    .filter((variant) => (variant.type && variant.type !== 'null') || variant.enum || variant.const !== undefined);
+  const from = depth && variants.length > 1 ? base : Object.assign({}, variants[0], base);
+  // One that contains itself is shown in itself once, because each level can be many times larger.
+  const outer = above || [];
+  if (from.$ref && outer.indexOf(from.$ref) !== outer.lastIndexOf(from.$ref)) return {};
+  const inner = (part) => simplify(part, whole, depth + 1, outer.concat(from.$ref || []));
   const out = {};
-  ['type', 'description', 'enum', 'minimum', 'maximum'].forEach((name) => {
+  ['type', 'description', 'minimum', 'maximum'].forEach((name) => {
     if (from[name] !== undefined) out[name] = from[name];
   });
   if (Array.isArray(out.type)) out.type = out.type.find((type) => type !== 'null');
-  if (!out.type && out.enum) out.type = typeof out.enum[0];
-  if (from.items) out.items = simplify(from.items);
+  const values = (from.const === undefined ? [].concat(from.enum || []) : [from.const]).filter((value) => value !== null && value !== '');
+  if (values.length) {
+    if (!out.type) out.type = typeof values[0];
+    if (values.every((value) => typeof value === 'string')) out.enum = values;
+    else addText(out, `One of: ${values.join(', ')}.`);
+  }
+  if (from === base && variants.length) out.anyOf = variants.map(inner);
+  if (from.items || out.type === 'array') out.items = inner(from.items);
   if (from.properties) {
+    out.type = 'object';
     out.properties = {};
-    Object.keys(from.properties).forEach((name) => { out.properties[name] = simplify(from.properties[name]); });
-    out.required = (from.required || []).filter((name) => out.properties[name]);
+    Object.keys(from.properties).filter((name) => /^[\w.-]{1,64}$/.test(name))
+      .forEach((name) => { out.properties[name] = inner(from.properties[name]); });
+    const required = [].concat(from.required || []).filter((name, i, all) => from.properties[name] && all.indexOf(name) === i);
+    out.required = required.filter((name) => out.properties[name]);
+    // The model may send one that is not listed, and the server then takes it.
+    if (out.required.length < required.length) addText(out, `Also required: ${required.filter((name) => !out.properties[name]).join(', ')}.`);
+  }
+  if (depth && out.type === 'object' && !Object.keys(out.properties || {}).length) {
+    if (out.anyOf) {
+      delete out.type;
+      return out;
+    }
+    const text = { type: 'string', description: out.description };
+    addText(text, AS_TEXT);
+    return text;
   }
   return out;
 }
 
+const withAlternatives = (schema) => (schema ? [schema].concat(...(schema.anyOf || []).map(withAlternatives)) : []);
+
+// The arguments as the plugin or the server wants them. `schemas` is one, or all that `value` may follow.
+function unpack(schemas, value) {
+  if (!value) return value;
+  const all = [].concat(...[].concat(schemas).map(withAlternatives));
+  if (Array.isArray(value)) return value.map((one) => unpack(all.map((schema) => schema.items), one));
+  if (typeof value === 'object') {
+    const out = {};
+    Object.keys(value).forEach((name) => { out[name] = unpack(all.map((schema) => (schema.properties || {})[name]), value[name]); });
+    return out;
+  }
+  if (typeof value !== 'string' || !all.some(isAsText)) return value;
+  try {
+    const parsed = JSON.parse(value);
+    // "2026" and "true" were meant as the text they are.
+    return parsed && typeof parsed === 'object' ? parsed : value;
+  } catch (error) {
+    return value;
+  }
+}
+
+// The parameters of a tool, from the schema of an action or of a server's tool.
+const parameters = (schema) => Object.assign({ properties: {}, required: [] }, simplify(schema), { type: 'object', additionalProperties: false });
+
 const wordsOf = (name) => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^A-Za-z0-9]+/g, ' ').trim().toLowerCase();
+
+// "Order" and the like can also be only what an action is about: update_order_note, call_service.
+const isVerb = (word, index, words) => !/^(order|call|post|forward|purchase|payment|checkout|transfer|refund)$/.test(word) ||
+  (!words.slice(0, index).some((one) => /^(get|list|find|fetch|search|show|read|view|track|check|sort|update|change|select|set|toggle)$/.test(one)) &&
+    !/^(call (service|event|tool|api|assist|read|write|delete)|(order|purchase|payment|checkout|transfer|refund) (note|history|status|detail))s?$/.test(`${word} ${words[index + 1]}`));
 
 // The question for the watch, or '' when the action may just run.
 function riskOf(action, lang) {
   const words = wordsOf(action.name);
-  const verb = words.split(' ').find((word) => Object.prototype.hasOwnProperty.call(RISKY, word));
+  const verb = words.split(' ').find((word, index, all) => Object.prototype.hasOwnProperty.call(RISKY, word) && isVerb(word, index, all));
   if (!verb && !action.requiresConfirmation) return '';
   return `${verb && lang === 'cs' ? RISKY[verb] : words.charAt(0).toUpperCase() + words.slice(1)}?`;
 }
 
-const showValue = (value) => (typeof value === 'object' ? JSON.stringify(value) : String(value));
+// The arguments as they will be sent, not the model's word for them. The short ones come first,
+// because the end of a long message may not fit on the watch.
+const showArgs = (args) => Object.keys(args)
+  .map((name) => (typeof args[name] === 'object' ? JSON.stringify(args[name]) : String(args[name])).replace(/\s+/g, ' '))
+  .sort((one, other) => one.length - other.length).join(', ');
+
+// Runs `go` when the user agrees to it on the watch, or right away without a question. `lines` say
+// what it is about, and `what` names it for the model when the user says no.
+function onceSure(question, lines, ctx, go, what) {
+  if (!question) return go();
+  return ctx.confirm(question, lines.filter(Boolean).join('\n')).then((answer) => {
+    if (answer === true) return go();
+    return {
+      content: answer === false
+        ? `Not done, nothing has changed: the user said no${what ? ` to ${what}` : ''} on the watch. Do not try it again.`
+        : 'Not done: the watch asked the user to confirm it and got no answer.'
+    };
+  });
+}
+
+const textsIn = (args) => Object.keys(args).map((name) => args[name]).filter((value) => typeof value === 'string').join(', ');
 
 function announce(plugin, args, ctx) {
-  ctx.status(plugin.name, Object.keys(args).map((name) => args[name]).filter((value) => typeof value === 'string').join(', '), ICONS[((plugin.sources || [])[0] || {}).category] || 0);
+  ctx.status(plugin.name, textsIn(args), ICONS[((plugin.sources || [])[0] || {}).category] || 0);
 }
 
 function invoke(plugin, action, args, ctx) {
@@ -269,7 +383,7 @@ function invoke(plugin, action, args, ctx) {
     else announce(plugin, args, ctx);
     return attempt();
   }).then((result) => {
-    if (result.ok) return { content: String(result.text || 'Done.').slice(0, MAX_TEXT) };
+    if (result.ok) return { content: cut(String(result.text || 'Done.'), MAX_TEXT) };
     if (result.code !== 'TIMEOUT') return { content: `${result.code}: ${result.message || 'It did not work.'}`, isError: true };
     throw http.failure(6);
   }).catch((error) => {
@@ -297,34 +411,26 @@ function act(plugin, action, args, ctx) {
 }
 
 function actOnceSure(question, plugin, action, args, ctx, about) {
-  if (!question) return invoke(plugin, action, args, ctx);
-  // The arguments as they will be sent, not the model's word for them. The app and the short ones
-  // come first, because the end of a long message may not fit on the watch.
-  const what = about || Object.keys(args).map((name) => showValue(args[name]).replace(/\s+/g, ' '))
-    .sort((one, other) => one.length - other.length).join(', ');
-  return ctx.confirm(question, [plugin.name, what].filter(Boolean).join('\n')).then((answer) => {
-    if (answer === true) return invoke(plugin, action, args, ctx);
-    return {
-      content: answer === false
-        ? `Not done, nothing has changed: the user said no${about ? ` to ${about}` : ''} on the watch. Do not try it again.`
-        : 'Not done: the watch asked the user to confirm it and got no answer.'
-    };
-  });
+  return onceSure(question, [plugin.name, about || showArgs(args)], ctx, () => invoke(plugin, action, args, ctx), about);
 }
 
 const slug = (text, length) => text.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, length) || 'x';
+
+// A name no tool in `taken` has.
+function toolName(app, action, taken) {
+  const name = `${slug(app, 22)}__${slug(action, 36)}`;
+  return taken.some((tool) => tool.name === name) ? `${name}_${taken.length}` : name;
+}
 
 // Tools as in tools.js for everything that is installed now.
 function tools() {
   const plugins = installed().filter((plugin) => plugin.uuid !== LEFT_OUT);
   const list = readTool(plugins);
   plugins.forEach((plugin) => (plugin.actions || []).forEach((action) => {
-    let name = `${slug(plugin.name, 22)}__${slug(action.name, 36)}`;
-    if (list.some((tool) => tool.name === name)) name += `_${list.length}`;
     list.push({
-      name: name,
-      description: `${plugin.name}: ${action.description || wordsOf(action.name)}`.slice(0, MAX_DESCRIPTION),
-      schema: Object.assign({ properties: {}, required: [] }, simplify(action.parameters || {}), { type: 'object', additionalProperties: false }),
+      name: toolName(plugin.name, action.name, list),
+      description: cut(`${plugin.name}: ${action.description || wordsOf(action.name)}`, MAX_DESCRIPTION),
+      schema: parameters(action.parameters || {}),
       run: (args, ctx) => act(plugin, action, args, ctx)
     });
   }));
@@ -334,4 +440,7 @@ function tools() {
 
 const names = () => installed().filter((plugin) => plugin.uuid !== LEFT_OUT).map((plugin) => plugin.name);
 
-module.exports = { installed, names, provider, read, describe, tools };
+module.exports = {
+  installed, names, provider, read, describe, tools,
+  MAX_TEXT, MAX_DESCRIPTION, cut, wordsOf, parameters, unpack, riskOf, showArgs, onceSure, textsIn, toolName
+};

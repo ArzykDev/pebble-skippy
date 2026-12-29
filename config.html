@@ -61,6 +61,7 @@ section > p { margin-bottom: 12px; }
 .row span { flex: 1; }
 .row small { display: block; }
 .row .name { margin: 0; }
+.name small { display: block; font-weight: 400; }
 .row input { flex: none; }
 input[type=radio] { width: 22px; height: 22px; margin: 0; accent-color: var(--act); }
 
@@ -131,6 +132,12 @@ button:disabled { color: var(--muted); }
 .switch:disabled { opacity: .45; }
 #count { text-align: right; }
 li + li { margin-top: 8px; }
+
+#servers:not(:empty) { margin-bottom: 12px; }
+summary { padding: 11px 0; color: var(--act); font-weight: 600; touch-action: manipulation; }
+#adding summary { padding: 14px 16px; }
+#server .text { margin-bottom: 14px; }
+#server .text + .hint { margin: -6px 0 14px; }
 ol { margin: 0; padding-left: 20px; }
 
 #lost { position: sticky; bottom: 12px; margin-top: 16px; padding: 14px 16px; border: 2px solid var(--bad); border-radius: 12px; background: var(--surface); }
@@ -256,6 +263,30 @@ ol { margin: 0; padding-left: 20px; }
   </section>
 
   <section>
+    <h2 data-t="servers"></h2>
+    <p class="hint" data-t="serversIntro"></p>
+    <div id="servers"></div>
+    <details id="adding" class="group">
+      <summary data-t="addServer"></summary>
+      <form id="server" class="part" autocomplete="off" novalidate>
+        <label class="name" for="serverName" data-t="serverName"></label>
+        <input id="serverName" class="text" type="text" maxlength="30" placeholder="Todoist">
+        <label class="name" for="serverUrl" data-t="url"></label>
+        <input id="serverUrl" class="text" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://ai.todoist.net/mcp">
+        <label class="name" for="serverToken" data-t="serverToken"></label>
+        <input id="serverToken" class="text" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="serverTokenHint">
+        <p id="serverTokenHint" class="hint" data-t="serverTokenHint"></p>
+        <label class="name" for="serverHeaders" data-t="serverHeaders"></label>
+        <textarea id="serverHeaders" class="text" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="serverHeadersHint"></textarea>
+        <p id="serverHeadersHint" class="hint" data-t="serverHeadersHint"></p>
+        <button id="connect" data-t="connect"></button>
+        <p id="connectResult" class="note" role="status"></p>
+        <p class="hint note" data-t="connectHint"></p>
+      </form>
+    </details>
+  </section>
+
+  <section>
     <h2 data-t="privacy"></h2>
     <p data-t="privacyText"></p>
   </section>
@@ -341,8 +372,26 @@ const TEXT = {
     plugins: 'Plugins',
     noPlugins: 'None installed',
     pluginsHint: 'Skippy can use what these know and do. Add more, such as Home Assistant or Todoist, on the Plugins tab of the Pebble app. It asks you before Skippy first does something with one. Reading does not always ask.',
+    servers: 'MCP servers',
+    serversIntro: 'Skippy can also use tools from services that have an MCP server. Everything you switch on is described to the model with every question, which makes it slower and more expensive, so switch on only what you use.',
+    toolsOn: 'Tools switched on: {}',
+    toolsNone: 'No tools are on yet. Pick the ones you want.',
+    allOn: 'Turn all on',
+    allOff: 'Turn all off',
+    removeServer: 'Remove server',
+    removeServerAsk: 'Remove it from this phone, with its sign-in?',
+    keepServer: 'Keep it',
+    addServer: 'Add a server',
+    serverName: 'Name',
+    serverToken: 'Token',
+    serverTokenHint: 'If the server needs one. For Todoist, open todoist.com and go to Settings, Integrations, Developer. Signing in through a browser does not work yet.',
+    serverHeaders: 'Other headers',
+    serverHeadersHint: 'Only for servers that sign you in some other way. One on each line, as Name: value.',
+    connect: 'Connect',
+    connecting: 'Connecting…',
+    connectHint: 'The first time, the Pebble app may ask whether to allow the connection. Allow it, then press Connect again.',
     privacy: 'Privacy',
-    privacyText: 'Your key and the last conversation are stored on this phone, inside the Pebble app, and they are not encrypted. The Pebble app turns your speech into text, usually through its cloud service. The text then goes straight to the provider you picked, along with the list of your plugins and what they and your watch report, such as events in your calendar. There is no Skippy server.',
+    privacyText: 'Your key, the sign-ins of your MCP servers and the last conversation are stored on this phone, inside the Pebble app, and they are not encrypted. The Pebble app turns your speech into text, usually through its cloud service. The text then goes straight to the provider you picked, along with the list of your plugins and tools and what they and your watch report, such as events in your calendar. There is no Skippy server.',
     start: 'Before your first question',
     startSpeech: 'In the Pebble app’s settings, open Speech Recognition and set Spoken Language to the language you speak.',
     startButton: 'Put Skippy on a Quick Launch button. When you hold it, Skippy starts listening right away.',
@@ -411,8 +460,26 @@ const TEXT = {
     plugins: 'Pluginy',
     noPlugins: 'Žádný není nainstalovaný',
     pluginsHint: 'Skippy může používat, co tyhle pluginy vědí a umějí. Další, třeba Home Assistant nebo Todoist, přidáš v aplikaci Pebble na kartě Plugins. Než Skippy přes některý poprvé něco udělá, aplikace se tě zeptá. Na čtení se ptát nemusí.',
+    servers: 'MCP servery',
+    serversIntro: 'Skippy umí používat i nástroje služeb, které mají MCP server. Co zapneš, to se modelu popisuje s každou otázkou. Odpověď je pak pomalejší a dražší, takže zapni jen to, co používáš.',
+    toolsOn: 'Zapnuté nástroje: {}',
+    toolsNone: 'Zatím není zapnutý žádný nástroj. Vyber si ty, které chceš.',
+    allOn: 'Zapnout vše',
+    allOff: 'Vypnout vše',
+    removeServer: 'Odebrat server',
+    removeServerAsk: 'Odebrat ho z telefonu i s přihlášením?',
+    keepServer: 'Nechat',
+    addServer: 'Přidat server',
+    serverName: 'Název',
+    serverToken: 'Token',
+    serverTokenHint: 'Pokud ho server chce. Ten od Todoistu najdeš na todoist.com v nastavení, v části Integrace na kartě Vývojář. Přihlášení přes prohlížeč zatím nejde.',
+    serverHeaders: 'Další hlavičky',
+    serverHeadersHint: 'Jen pro servery s jiným přihlášením. Každá na svůj řádek jako Název: hodnota.',
+    connect: 'Připojit',
+    connecting: 'Připojuji…',
+    connectHint: 'Poprvé se aplikace Pebble může zeptat, jestli má připojení povolit. Povol ho a klepni na Připojit ještě jednou.',
     privacy: 'Soukromí',
-    privacyText: 'Klíč i poslední konverzace jsou uložené v tomhle telefonu uvnitř aplikace Pebble a nejsou zašifrované. Řeč převádí na text aplikace Pebble, obvykle přes svou cloudovou službu. Text otázky pak jde rovnou k poskytovateli, kterého si vybereš, a s ním i seznam tvých pluginů a to, co zjistí pluginy a hodinky, třeba události z kalendáře. Skippy žádný vlastní server nemá.',
+    privacyText: 'Klíč, přihlášení k MCP serverům i poslední konverzace jsou uložené v tomhle telefonu uvnitř aplikace Pebble a nejsou zašifrované. Řeč převádí na text aplikace Pebble, obvykle přes svou cloudovou službu. Text otázky pak jde rovnou k poskytovateli, kterého si vybereš, a s ním i seznam tvých pluginů a nástrojů a to, co zjistí ony a hodinky, třeba události z kalendáře. Skippy žádný vlastní server nemá.',
     start: 'Než se poprvé zeptáš',
     startSpeech: 'V nastavení aplikace Pebble najdi Speech Recognition a u Spoken Language vyber jazyk, kterým mluvíš.',
     startButton: 'Dej aplikaci Skippy na některé tlačítko rychlého spuštění (Quick Launch). Když ho podržíš, Skippy začne hned poslouchat.',
@@ -528,6 +595,11 @@ const set = (key, value) => push({ type: 'set', values: { [key]: value } });
 function view() {
   const v = Object.assign({}, state);
   queue.forEach((m) => {
+    if (m.type === 'removeServer') v.servers = v.servers.filter((s) => s.id !== m.server);
+    if (m.type === 'setTools') {
+      v.servers = v.servers.map((s) => s.id !== m.server ? s :
+        { ...s, tools: s.tools.map((tool) => ({ ...tool, on: m.tools[tool.name] ?? tool.on })) });
+    }
     if (!m.values) return;
     if ('provider' in m.values) Object.assign(v, { model: '', baseUrl: '' });
     Object.assign(v, m.values);
@@ -677,6 +749,7 @@ function render() {
   fill('about', v.about || '');
   count();
   $('plugins').textContent = (v.plugins || []).join(', ') || t('noPlugins');
+  renderServers(v.servers || []);
 }
 
 function renderProvider(v, p) {
@@ -820,6 +893,118 @@ $('test').addEventListener('click', async () => {
   $('result').className = reply && reply.ok ? 'note' : 'note bad';
   if (reply && reply.ok) $('result').textContent = t('testOk', reply.text);
   else $('result').textContent = reason(reply) && t('testFailed', reason(reply));
+});
+
+/* MCP servers. */
+
+let removing = '';
+let askedAt = 0;
+
+function toolSwitch(server, tool) {
+  const label = document.createElement('label');
+  const text = document.createElement('span');
+  const input = document.createElement('input');
+  const small = document.createElement('small');
+  label.className = 'row';
+  // Some repeat whose tool it is.
+  text.textContent = tool.title.replace(server.name + ': ', '');
+  small.textContent = tool.hint;
+  text.append(small);
+  Object.assign(input, { type: 'checkbox', className: 'switch' });
+  input.setAttribute('role', 'switch');
+  input.addEventListener('change', () => push({ type: 'setTools', server: server.id, tools: { [tool.name]: input.checked } }));
+  label.append(text, input);
+  return label;
+}
+
+function serverCard(server) {
+  const card = document.createElement('div');
+  const part = document.createElement('div');
+  const add = (parent, tag, className, text) => {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  const button = (parent, className, name, run) => {
+    const el = add(parent, 'button', className, t(name));
+    el.type = 'button';
+    el.addEventListener('click', run);
+  };
+  const setAll = (on) => push({ type: 'setTools', server: server.id, tools: Object.fromEntries(server.tools.map((tool) => [tool.name, on])) });
+  const askAbout = (id) => { removing = id; askedAt = Date.now(); render(); };
+  card.className = 'group';
+  part.className = 'part';
+  card.append(part);
+  add(add(part, 'span', 'name', server.name), 'small', '', server.host);
+  const list = add(part, 'details', '', '');
+  list.dataset.id = server.id;
+  add(list, 'summary', '', '');
+  const all = add(list, 'div', 'buttons', '');
+  button(all, '', 'allOn', () => setAll(true));
+  button(all, '', 'allOff', () => setAll(false));
+  list.append(...server.tools.map((tool) => toolSwitch(server, tool)));
+  add(part, 'p', 'asking', t('removeServerAsk')).setAttribute('role', 'status');
+  const end = add(part, 'div', 'buttons', '');
+  button(end, '', 'removeServer', () => {
+    if (removing !== server.id) return askAbout(server.id);
+    // A double tap must not answer a question nobody has read.
+    if (Date.now() - askedAt < 500) return;
+    push({ type: 'removeServer', server: server.id });
+    $('adding').firstElementChild.focus();
+  });
+  button(end, 'asking', 'keepServer', () => askAbout(''));
+  return card;
+}
+
+function renderServers(servers) {
+  const box = $('servers');
+  const key = lang + JSON.stringify(servers.map((s) => [s.id, s.tools.map((tool) => tool.name)]));
+  if (box.dataset.key !== key) {
+    const open = [...box.querySelectorAll('details[open]')].map((el) => el.dataset.id);
+    box.dataset.key = key;
+    box.replaceChildren(...servers.map(serverCard));
+    box.querySelectorAll('details').forEach((el) => { el.open = open.includes(el.dataset.id); });
+  }
+  servers.forEach((server, i) => {
+    const card = box.children[i];
+    const on = server.tools.filter((tool) => tool.on).length;
+    card.querySelector('summary').textContent = on ? t('toolsOn', on + ' / ' + server.tools.length) : t('toolsNone');
+    card.querySelectorAll('input').forEach((el, n) => { el.checked = server.tools[n].on; });
+    card.querySelectorAll('.asking').forEach((el) => { el.hidden = removing !== server.id; });
+  });
+}
+
+$('server').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const before = (state.servers || []).map((s) => s.id);
+  const message = { type: 'addServer', name: $('serverName').value, url: $('serverUrl').value, token: $('serverToken').value, headers: $('serverHeaders').value };
+  $('connect').disabled = true;
+  $('connectResult').className = 'note';
+  $('connectResult').textContent = t('connecting');
+  const reply = await ask(message, MODEL_MS);
+  const added = Boolean(reply && reply.servers);
+  $('connect').disabled = false;
+  $('connectResult').className = 'note bad';
+  $('connectResult').textContent = added ? '' : reason(reply);
+  if (!added) {
+    // Without an answer it may be there all the same.
+    if (!reply || APP_ERROR.test(reply.error)) push({ type: 'get' });
+    return;
+  }
+  state = reply;
+  // Someone may be writing elsewhere by now, and taking the focus would save half a key.
+  const at = document.activeElement;
+  const isElsewhere = at.matches('.text') && !$('server').contains(at);
+  $('server').reset();
+  $('adding').open = false;
+  render();
+  const card = $('servers').children[reply.servers.findIndex((s) => !before.includes(s.id))];
+  if (card && !isElsewhere) {
+    card.scrollIntoView({ block: 'nearest' });
+    card.querySelector('summary').focus();
+  }
 });
 
 /* Look and answers. */

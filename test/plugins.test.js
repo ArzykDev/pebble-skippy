@@ -71,6 +71,54 @@ test('actions become tools with a schema every provider takes', (t) => {
   assert.match(read.description, /- home\/device \(Home Assistant\): name, on$/);
 });
 
+test('schemas of all kinds come out as every provider takes them', async () => {
+  const { parameters, unpack, riskOf, cut } = boot().load('plugins.js');
+  const only = (property, more) => parameters(Object.assign({ type: 'object', properties: { x: property } }, more)).properties.x;
+  const place = { type: 'object', properties: { town: { type: 'string' } }, required: ['town'] };
+  const pet = { type: 'object', properties: { pet: { type: 'string' } }, required: ['pet'] };
+  const AS_TEXT = 'A JSON object, as text.';
+  const cases = [
+    [{ $ref: '#/$defs/Place' }, place], [{ $ref: '#/properties/y' }, { type: 'string', enum: ['a'] }],
+    [{ anyOf: [{ $ref: '#/$defs/Place' }, { type: 'null' }], description: 'Where' }, Object.assign({ description: 'Where' }, place)],
+    [{ anyOf: [{ oneOf: [place, pet] }, { type: 'null' }] }, { anyOf: [place, pet] }],
+    [{ allOf: [place, pet] }, { type: 'object', properties: Object.assign({}, place.properties, pet.properties), required: ['town', 'pet'] }],
+    [{ const: 'push' }, { type: 'string', enum: ['push'] }], [{ enum: ['a', '', null] }, { type: 'string', enum: ['a'] }],
+    [{ type: 'integer', enum: [1, 2] }, { type: 'integer', description: 'One of: 1, 2.' }], [{ enum: [] }, {}],
+    [{ type: ['array', 'null'] }, { type: 'array', items: {} }], [{ properties: { a: { type: 'number' } } }, { type: 'object', properties: { a: { type: 'number' } }, required: [] }],
+    [{ type: 'object', additionalProperties: true, description: 'Fields.' }, { type: 'string', description: `Fields. ${AS_TEXT}` }],
+    [{ $ref: '#/$defs/There' }, place], [{ anyOf: [{ allOf: [{ $ref: '#/$defs/There' }, pet] }, { type: 'null' }] }, { type: 'object', properties: Object.assign({}, place.properties, pet.properties), required: ['town', 'pet'] }],
+    [{ allOf: [place, place] }, place], [{ type: 'object', oneOf: [place, pet] }, { anyOf: [place, pet] }],
+    [{ type: 'object', required: true, properties: { město: { type: 'string' } } }, { type: 'string', description: AS_TEXT }]
+  ];
+  const root = { $defs: { Place: place, There: { $ref: '#/$defs/Place' } } };
+  cases.forEach(([given, expected]) => {
+    const schema = parameters(Object.assign({ type: 'object', properties: { x: given, y: { enum: ['a'] } } }, root));
+    assert.deepStrictEqual(schema.properties.x, expected, JSON.stringify(given));
+  });
+  const top = parameters({ oneOf: [place, pet] });
+  assert.ok(!top.anyOf && !top.oneOf && top.type === 'object', 'Anthropic refuses these at the top');
+  assert.strictEqual(parameters({ type: 'object', properties: { město: {}, n: { type: 'number' } }, required: ['město'] }).description, 'Also required: město.');
+  const endless = { $defs: { N: { anyOf: [{ $ref: '#/$defs/N' }, { type: 'object', properties: { n: { $ref: '#/$defs/N' } } }] } } };
+  assert.ok(JSON.stringify(only({ $ref: '#/$defs/N' }, endless)).length < 5000);
+  const links = {};
+  ['and', 'or', 'not', 'user', 'post', 'tag', 'team'].forEach((name) => { links[name] = { anyOf: [{ $ref: '#/$defs/L' }, { type: 'null' }] }; });
+  const linked = JSON.stringify(only({ $ref: '#/$defs/L' }, { $defs: { L: { type: 'object', properties: links } } }));
+  assert.ok(linked.length < 10000 && /"tag":\{"type":"object"/.test(linked), `${linked.length}`);
+
+  const schema = parameters({ type: 'object', properties: { data: { type: 'object' }, text: { type: 'string' }, list: { type: 'array', items: { type: 'object' } }, any: { anyOf: [{ type: 'object' }, { type: 'string' }] } } });
+  assert.deepStrictEqual(unpack(schema, { data: '{"a":{"b":1}}', text: '{"a":1}', list: ['{"a":1}', 'no'], any: '{"c":2}', more: 1 }), { data: { a: { b: 1 } }, text: '{"a":1}', list: [{ a: 1 }, 'no'], any: { c: 2 }, more: 1 });
+  const either = parameters({ type: 'object', properties: { x: { anyOf: [{ type: 'array', items: { anyOf: [pet, { type: 'object', properties: { set: { type: 'object' } } }] } }, { type: 'string' }, { type: 'object' }] } } });
+  assert.deepStrictEqual(unpack(either, { x: [{ set: '{"a":1}' }, { pet: '{"a":1}' }] }), { x: [{ set: { a: 1 } }, { pet: '{"a":1}' }] });
+  ['5', 'true', 'null', '12345678901234567890'].forEach((x) => assert.deepStrictEqual(unpack(either, { x }), { x }));
+  assert.strictEqual(cut('ab😀', 3), 'ab');
+
+  const asks = (name) => riskOf({ name }, 'en') !== '';
+  const silent = ['ha_call_service', 'ha_call_assist', 'get_order', 'order_status', 'fetch_orders', 'update_order_courier_note', 'change_timeslot_checkout', 'update_payment_method_checkout', 'get_checkout_link', 'complete-tasks', 'add_items_to_cart', 'ha_call_write_tool'];
+  const loud = ['place_stock_order', 'confirm_order', 'createSalesOrder', 'repeat_order', 'make_phone_call', 'call', 'slack_post_message', 'forward_email', 'create_payment', 'transfer_money', 'checkout', 'create_refund', 'purchase', 'place_order_item', 'post_status', 'ha_call_delete_tool'];
+  assert.deepStrictEqual(silent.filter(asks), []);
+  assert.deepStrictEqual(loud.filter((name) => !asks(name)), []);
+});
+
 test('the description of read_source stays under what OpenAI accepts', (t) => {
   const wide = Object.assign({}, HOME, { sources: [{ category: 'home', items: Array.from({ length: 60 }, (_, i) => `room_number_${i}`), properties: { name: ['shortText'] } }] });
   const { list } = setup(t, { plugins: [wide, PHONE] });

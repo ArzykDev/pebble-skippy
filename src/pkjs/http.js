@@ -53,7 +53,7 @@ function bounded(signal, ms, start) {
 const LOCAL_HOST = /^(localhost|\[.*\]|.*\.(localhost|local|home\.arpa|internal)|(0|10|127)\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+)$/i;
 
 function networkFailure(xhr, url, startedAt) {
-  const match = /^https?:\/\/(\[[^\]]*\]|[^/:?#]*)/i.exec(url);
+  const match = /^https?:\/\/(?:[^/?#]*@)?(\[[^\]]*\]|[^/:?#]*)/i.exec(url);
   const host = match ? match[1].toLowerCase() : '';
   if (xhr._notAllowed) return Promise.resolve(failure(8, host));
   // The phone's own HTTP client gives up after 10 s (Android) or 60 s (iPhone) of silence and
@@ -66,7 +66,8 @@ function networkFailure(xhr, url, startedAt) {
   );
 }
 
-// options: {method, url, headers, body, timeout, signal} -> {status, json (null if it is not JSON), text}
+// options: {method, url, headers, body, timeout, signal}
+// -> {status, json (null if it is not JSON), text, header(name)}
 function request(options) {
   return bounded(options.signal, options.timeout, (resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -82,7 +83,7 @@ function request(options) {
       } catch (error) {
         // Left as null; every caller checks for the shape it needs.
       }
-      resolve({ status: xhr.status, json: json, text: text });
+      resolve({ status: xhr.status, json: json, text: text, header: (name) => xhr.getResponseHeader(name) });
     };
     xhr.onerror = () => {
       networkFailure(xhr, options.url, startedAt).then(reject);

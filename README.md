@@ -7,8 +7,8 @@ skipping over water brings the answer.
 You bring your own key for Anthropic, OpenRouter, Google Gemini, OpenAI or any
 OpenAI-compatible server. The Pebble app turns your speech into text, usually
 through its cloud service, and the text goes from your phone straight to that
-provider, along with the list of your plugins and what they and the watch report. There is no Skippy
-server.
+provider, along with the list of your plugins and tools and what they and the
+watch report. There is no Skippy server.
 
 ## What it does
 
@@ -24,6 +24,8 @@ server.
   sending, paying and opening a garage door or a gate wait for a button on the
   watch. A door is known by its Czech or English name, such as "vrata" or
   "gate". Blinds and other scenes and automations run at once
+- Your own [MCP servers](https://modelcontextprotocol.io), tool by tool. The same
+  risky things wait for a button on the watch
 - Cards for the weather now, over several days or by the hour, for the calendar,
   and for any other list or value the model finds worth showing, such as which
   lights are on
@@ -42,8 +44,30 @@ server.
    the Pebble app store and set them up. The Pebble app asks before Skippy first
    controls something. Reading does not always ask.
 
-The key and the last conversation are stored unencrypted on the phone, inside the
-Pebble app.
+The key, the sign-ins of MCP servers and the last conversation are stored
+unencrypted on the phone, inside the Pebble app.
+
+## MCP servers
+
+Add a server under MCP servers in Skippy's settings with its address and a token,
+or with headers of its own. Then switch on the tools you want. A server with up to
+20 tools starts with all of them on, a larger one with none, because every tool
+that is on is described to the model with every question.
+
+- **Todoist**, to read and finish tasks, which its plugin cannot do: address
+  `https://ai.todoist.net/mcp`, token from todoist.com under Settings,
+  Integrations, Developer. Good ones to start with are Find Tasks By Date, Find
+  Tasks, Add Tasks, Complete Tasks and Reschedule Tasks.
+- **Rohlík**: address `https://mcp.rohlik.cz/mcp`, no token, and two headers,
+  `rhl-email: …` and `rhl-pass: …`, with your e-mail and password. This is
+  [their older way of signing in](https://www.rohlik.cz/stranka/rohlik-mcp-server)
+  and has not been tried with Skippy.
+
+What does not work: servers that only let you sign in through a browser, the old
+HTTP+SSE transport, tools that ask something back, and pictures in replies. The
+model gets at most 120 tools in total, the plugins first. The list of a server's
+tools is read again once a day. To change an address or a token, remove the server
+and add it again.
 
 ## Building
 

@@ -1,16 +1,18 @@
 const http = require('./http');
 const link = require('./link');
-const settings = require('./settings');
 const calc = require('./calc');
 const calendar = require('./calendar');
 const card = require('./card');
 const dates = require('./dates');
+const mcp = require('./mcp');
 const plugins = require('./plugins');
+const storage = require('./storage');
 const weather = require('./weather');
 
 const HOUR_MS = 3600 * 1000;
 const MAX_TIMER_S = 24 * 3600;
 const MAX_ALARM_DAYS = 366;
+const MAX_TOOLS = 120;  // OpenAI takes 128
 
 const TIMER = 1;
 const KINDS = { all: 0, timer: TIMER, alarm: 2, reminder: 3 };
@@ -186,7 +188,7 @@ function currency(value, name) {
 // Resolves with {rate, date, at, stale}. Rates change once a day, so an hour old one is as good as new.
 function getRate(from, to, ctx) {
   const name = `rate:${from}/${to}`;
-  const cached = settings.read(name);
+  const cached = storage.read(name);
   if (cached && Date.now() - cached.at < HOUR_MS) return Promise.resolve(cached);
   ctx.status(TEXTS[ctx.lang].rate, 'frankfurter.dev', ICON_MONEY);
   return http.request({
@@ -203,7 +205,7 @@ function getRate(from, to, ctx) {
     }
     if (response.status !== 200 || !(reply.rate > 0)) throw new Error('the rate service is not working');
     const fresh = { rate: reply.rate, date: String(reply.date), at: Date.now() };
-    settings.write(name, fresh);
+    storage.write(name, fresh);
     return fresh;
   }).catch((error) => {
     if (error.final || ctx.signal.reason) throw error;
@@ -255,16 +257,24 @@ const HANDLERS = {
   calculate: calculate
 };
 
+// Somebody else's manifest or server must not take the timers down with it.
+function unlessBroken(what, get) {
+  try {
+    return get();
+  } catch (error) {
+    console.log(`${what} not available: ${error.message}`);
+    return [];
+  }
+}
+
 // What the model can use right now: {name, description, schema, run(args, ctx)}.
 function list() {
   const own = [card].concat(definitions.map((definition) => Object.assign({ run: HANDLERS[definition.name] }, definition)));
-  try {
-    return own.concat([weather, calendar].filter((tool) => plugins.provider(tool.source)), plugins.tools());
-  } catch (error) {
-    // Somebody else's manifest must not take the timers down with it.
-    console.log(`Plugins not available: ${error.message}`);
-    return own;
-  }
+  const onPhone = own.concat(unlessBroken('Plugins', () =>
+    [weather, calendar].filter((tool) => plugins.provider(tool.source)).concat(plugins.tools())));
+  const all = onPhone.concat(unlessBroken('MCP servers', () => mcp.tools(onPhone)));
+  if (all.length > MAX_TOOLS) console.log(`${all.length - MAX_TOOLS} tools left out`);
+  return all.slice(0, MAX_TOOLS);
 }
 
 // ctx: {lang, signal, status(text, detail, icon), clock(message) -> Promise of a CLOCK_RESULT kind,
@@ -278,7 +288,7 @@ function run(offered, name, args, ctx) {
     const tool = offered.find((candidate) => candidate.name === name);
     if (!tool) throw new Error(`There is no tool ${name}.`);
     if (!args || typeof args !== 'object') throw new Error('The arguments must be an object.');
-    resolve(tool.run(args, ctx));
+    resolve(tool.run(plugins.unpack(tool.schema, args), ctx));
   }).catch((error) => {
     if (ctx.signal.reason) throw ctx.signal.reason;
     return { content: error.message, isError: true };

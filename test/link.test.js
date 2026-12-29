@@ -20,6 +20,7 @@ test('shorten ends after a whole word', () => {
   assert.strictEqual(shorten('one, two', 7), 'one…');
   assert.ok(bytes(shorten('příliš žluťoučký kůň '.repeat(100), 1000)) <= 1000);
   assert.strictEqual(shorten('x'.repeat(50), 10), 'xxxxxxx…');
+  assert.strictEqual(shorten(`ids ["${'x'.repeat(50)}`, 45).length, 43, 'a long list without spaces is not dropped as a whole');
 });
 
 test('messages go one at a time, with limits and integers', async () => {

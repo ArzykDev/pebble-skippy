@@ -1,6 +1,7 @@
 // Puts the watch's alarms and reminders into the timeline. The watch sends its whole list after
 // every change and at every start, so whatever was missed is put right the next time.
 const settings = require('./settings');
+const storage = require('./storage');
 
 const RETRY_MS = 5000;
 // A pin whose time is this close is left alone: it is ringing rather than cancelled.
@@ -32,7 +33,7 @@ function makePin(line, lang) {
 
 function update(permission) {
   const lines = clocks.split('\n').filter((line) => /^\d+\t[23]\t\d+\t/.test(line));
-  const pinned = settings.read('pins') || {};
+  const pinned = storage.read('pins') || {};
   const soon = Date.now() / 1000 + RINGING_S;
   Object.keys(pinned).filter((line) => lines.indexOf(line) < 0).forEach((line) => {
     if (line.split('\t')[2] > soon) Pebble.deleteTimelinePin(pinned[line]);
@@ -42,7 +43,7 @@ function update(permission) {
   const missing = lines.filter((line) => !pinned[line]).map((line) => ({ line: line, pin: makePin(line, lang) }));
   if (permission === 'granted') missing.forEach((item) => { pinned[item.line] = item.pin.id; });
   // Pins that can't be remembered would be added again at every start.
-  if (!settings.write('pins', pinned)) return;
+  if (!storage.write('pins', pinned)) return;
   missing.forEach((item) => Pebble.insertTimelinePin(item.pin));
   // Until the user allows it, inserting only makes the Pebble app ask and the pin is lost.
   if (missing.length && permission === 'prompt') retry = setTimeout(check, RETRY_MS);

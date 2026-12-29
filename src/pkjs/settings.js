@@ -1,7 +1,9 @@
 const http = require('./http');
 const link = require('./link');
+const mcp = require('./mcp');
 const plugins = require('./plugins');
 const providers = require('./providers');
+const { read, write } = require('./storage');
 const anthropic = require('./anthropic');
 const openai = require('./openai');
 
@@ -38,7 +40,15 @@ const ERRORS = {
     5: 'The provider reported an error',
     6: 'It took too long',
     7: 'The model refused to answer',
-    8: 'Allow the connection in the Pebble app and try again'
+    8: 'Allow the connection in the Pebble app and try again',
+    name: 'Fill in a name of up to 30 characters',
+    token: 'That does not look like a token',
+    headers: 'Each header goes on its own line as Name: value, without accents',
+    signIn: 'The server refused the sign-in',
+    server: 'The server reported an error',
+    notMcp: 'There is no MCP server that Skippy can use at this address',
+    noTools: 'The server has no tools that Skippy can use',
+    away: 'The server cannot be reached'
   },
   cs: {
     url: 'Adresa musí začínat http:// nebo https://',
@@ -52,29 +62,17 @@ const ERRORS = {
     5: 'Poskytovatel ohlásil chybu',
     6: 'Trvalo to moc dlouho',
     7: 'Model odmítl odpovědět',
-    8: 'Povol připojení v aplikaci Pebble a zkus to znovu'
+    8: 'Povol připojení v aplikaci Pebble a zkus to znovu',
+    name: 'Vyplň název, nejvýš 30 znaků',
+    token: 'Tohle nevypadá jako token',
+    headers: 'Každá hlavička patří na svůj řádek jako Název: hodnota, bez diakritiky',
+    signIn: 'Server přihlášení odmítl',
+    server: 'Server ohlásil chybu',
+    notMcp: 'Na téhle adrese není MCP server, se kterým by si Skippy rozuměl',
+    noTools: 'Server nemá žádné nástroje, které by Skippy uměl použít',
+    away: 'Server není dostupný'
   }
 };
-
-// ---- storage, also used by agent.js and tools.js
-
-function read(name) {
-  try {
-    return JSON.parse(localStorage.getItem(name) || 'null');
-  } catch (error) {
-    return null;
-  }
-}
-
-function write(name, value) {
-  try {
-    localStorage.setItem(name, JSON.stringify(value));
-    return true;
-  } catch (error) {
-    console.log(`Could not store "${name}"`);
-    return false;
-  }
-}
 
 function load() {
   const defaults = {
@@ -210,7 +208,8 @@ function state() {
     about: stored.about,
     search: stored.search,
     following: following(),
-    plugins: plugins.names()
+    plugins: plugins.names(),
+    servers: mcp.state()
   };
 }
 
@@ -292,6 +291,14 @@ function answer(request, changed) {
       return current.adapter.listModels(current).then((models) => ({ models: models }));
     case 'test':
       return testModel(current);
+    case 'addServer':
+      return mcp.add(request).then(state);
+    case 'setTools':
+      if (!mcp.choose(request.server, request.tools || {})) throw new Error('Not saved');
+      return state();
+    case 'removeServer':
+      if (!mcp.remove(request.server)) throw new Error('Not saved');
+      return state();
     default:
       throw new Error('Unknown message');
   }
@@ -310,4 +317,4 @@ function handle(request, changed) {
   });
 }
 
-module.exports = { read, write, config, message, follow, handle, inSchedule };
+module.exports = { config, message, follow, handle, inSchedule };

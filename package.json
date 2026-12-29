@@ -1,7 +1,7 @@
 {
   "name": "skippy",
   "author": "Arzyk",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "license": "MIT",
   "keywords": [
     "pebble-app"
@@ -81,7 +81,7 @@
       },
       {
         "name": "LocalNetwork",
-        "reason": "To reach a model running on your own network",
+        "reason": "To reach a model or an MCP server running on your own network",
         "required": false
       },
       {

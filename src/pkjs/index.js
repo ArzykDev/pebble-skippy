@@ -1,6 +1,7 @@
 const agent = require('./agent');
 const http = require('./http');
 const link = require('./link');
+const mcp = require('./mcp');
 const pins = require('./pins');
 const settings = require('./settings');
 
@@ -44,6 +45,7 @@ function onAsk(payload) {
 Pebble.addEventListener('ready', () => {
   sendSettings();
   settings.follow(sendSettings);
+  mcp.refresh();
 });
 
 Pebble.addEventListener('appmessage', (event) => {

@@ -35,7 +35,8 @@ function shorten(text, maxBytes) {
   if (truncate(text, maxBytes) === text) return text;
   const start = truncate(text, maxBytes - 3);
   const wordEnd = /\s/.test(text[start.length]) ? start.length : start.search(/\s\S*$/);
-  return start.slice(0, wordEnd > 0 ? wordEnd : start.length).replace(/[\s,;:.–-]+$/, '') + '…';
+  // A list of ids has no spaces, and going back to the last one would leave nothing of it.
+  return start.slice(0, wordEnd > Math.max(0, start.length - 30) ? wordEnd : start.length).replace(/[\s,;:.–-]+$/, '') + '…';
 }
 
 function encode(message) {

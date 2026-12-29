@@ -18,7 +18,7 @@ function boot(options) {
     // What the user said about the Timeline permission. Without it a pin is lost without an error.
     timeline: 'granted',
     subscription: null,
-    // Returns {status, body}, 'error', 'blocked' or 'hang'.
+    // Returns {status, body, headers}, 'error', 'blocked' or 'hang'.
     server: setup.server || (() => 'error'),
     // Returns the KIND of the CLOCK_RESULT for a clock message, or null to stay silent.
     clock: () => 0,
@@ -60,9 +60,13 @@ function boot(options) {
           return;
         }
         this.status = reply.status || 200;
-        this.responseText = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
+        this.responseText = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body) || '';
+        this.headers = reply.headers || {};
         this.onload();
       });
+    }
+    getResponseHeader(name) {
+      return this.headers[name.toLowerCase()] || null;
     }
     abort() {
       this.record.aborted = true;

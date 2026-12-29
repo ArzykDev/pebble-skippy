@@ -86,4 +86,18 @@ function reached(instances, isAll, args) {
   return isDevice && !/^cover\./.test(id) && !isNamedGate(id) ? [] : [said];
 }
 
-module.exports = { opening, reached };
+// For tools of MCP servers, which say nothing about what they reach: whether one that controls
+// things is given a lock, a door, a gate or a cover, for more than closing it.
+function guarded(words, args) {
+  if (!/\b(turn|toggle|open|otevr\w*|cover|position|activate|press|service|control|switch|run|trigger|scene|script|automation|assist)\b/.test(words)) return false;
+  if (/\bclose\b/.test(words) && !/\bopen\b/.test(words)) return false;
+  const given = JSON.stringify(args);
+  const text = plain(given);
+  // Each device on its own, so that a lamp in the same call does not speak for the gate.
+  const isWayIn = (part) => (/\b(door|dver)/.test(plain(part)) || isNamedGate(part)) &&
+    !APPLIANCE.test(/^[a-z_]+\.\w+$/.test(part) ? plain(part) : text);
+  // A script of Home Assistant is a tool of its own, and only its name says what it opens.
+  return /\b((un)?lock|zam[ek]|covers?\b)/.test(text) || given.split(/[",\s]+/).concat(`tool.${words.replace(/ /g, '_')}`).some(isWayIn);
+}
+
+module.exports = { opening, reached, guarded };
