@@ -259,6 +259,15 @@ test('the model hears that a second card replaced the first', async () => {
   assert.match(second.content, /instead of the earlier result/);
 });
 
+test('what is set on the watch is only mentioned when something is', async () => {
+  const phone = bootClaude(script(claude('end_turn', [text('Půl jedné.')]), claude('end_turn', [text('V 9.')])));
+  await phone.ask('kolik je hodin');
+  await phone.ask('kdy mám budík', '7\t2\t1798000000\t');
+  const [first, second] = [phone.requests[0], phone.requests[1]].map((request) => last(request.body.messages).content);
+  assert.match(first, /^\[Context\]\nNow: .+\n\[Question\]\nkolik je hodin$/);
+  assert.match(second, /^\[Context\]\nNow: .+\nSet on the watch:\n- id 7: alarm at .+\n\[Question\]\nkdy mám budík$/);
+});
+
 test('a running timer is described with the seconds it has left', async () => {
   const phone = bootClaude(script(claude('end_turn', [text('Ano.')])));
   await phone.ask('kolik zbývá', `7\t1\t${Math.round(Date.now() / 1000) + 22}\tčaj\n`);

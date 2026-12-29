@@ -24,7 +24,7 @@ const SYSTEM = [
   'When a tool says that the watch shows a result, do not repeat that number; say only what adds to it.',
   'Use the tools for anything that involves time, money or arithmetic. Never say something was done unless the tool reported success.',
   'Ask one short question back only when the request really cannot be done without it.',
-  'Each question starts with context from the watch: the current local time and what is set. The user did not say it.'
+  'Each question starts with context from the watch: the current local time and the timers, alarms and reminders set there. When none are listed, nothing is set now, whatever earlier messages say. It is only for you, the user did not say it. Answer just what was asked and do not bring up the rest of the context.'
 ].join('\n');
 
 function systemPrompt(about) {
@@ -34,7 +34,6 @@ function systemPrompt(about) {
 function clockLine(line, now) {
   const parts = line.split('\t');
   const when = new Date(Number(parts[2]) * 1000);
-  // The watch cuts a list that is too long, so the last line can be incomplete.
   if (parts.length < 4 || !KIND_NAMES[parts[1]] || !(when > 0)) return '';
   const left = parts[1] === '1' ? `, ${Math.max(0, Math.round((when - now) / 1000))} s left` : '';
   return `- id ${parts[0]}: ${KIND_NAMES[parts[1]]} at ${tools.localTime(when)}${left}${parts[3] && ` "${parts[3]}"`}`;
@@ -48,10 +47,7 @@ function userMessage(question, now) {
   return [
     '[Context]',
     `Now: ${day} ${tools.localTime(now)} (${utc})`,
-    clocks.length ? `Set on the watch:\n${clocks.join('\n')}` : 'Set on the watch: nothing',
-    '[Question]',
-    question.text
-  ].join('\n');
+  ].concat(clocks.length ? ['Set on the watch:'].concat(clocks) : [], '[Question]', question.text).join('\n');
 }
 
 // The watch shows plain text.
