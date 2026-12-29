@@ -40,6 +40,8 @@ watch report. There is no Skippy server.
 2. In the Pebble app's settings, open Speech Recognition and set Spoken Language
    to the language you speak.
 3. Put Skippy on a Quick Launch button. Holding it starts listening at once.
+   Press Select when you have finished speaking; the watch stops by itself after
+   15 seconds.
 4. For your home and tasks, install the Home Assistant and Todoist plugins from
    the Pebble app store and set them up. The Pebble app asks before Skippy first
    controls something. Reading does not always ask.
@@ -60,11 +62,11 @@ Integrations, Developer, which is easier to reach on a computer than on a phone.
 Good tools to start with are Find Tasks By Date, Find Tasks, Add Tasks, Complete
 Tasks and Reschedule Tasks.
 
-What does not work: servers that only let you sign in through a browser, such as Rohlík, the old
-HTTP+SSE transport, tools that ask something back, and pictures in replies. The
-model gets at most 120 tools in total, the plugins first. The list of a server's
-tools is read again once a day. To change an address or a token, remove the server
-and add it again.
+What does not work: servers that only let you sign in through a browser, such as
+Rohlík, the old HTTP+SSE transport, tools that ask something back, and pictures
+in replies. The model gets at most 120 tools in total, the plugins first. The
+list of a server's tools is read again once a day. To change an address or a
+token, remove the server and add it again.
 
 ## Building
 

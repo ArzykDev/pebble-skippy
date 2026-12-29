@@ -9,9 +9,15 @@ There is no server of ours.
 - **Look:** a pebble on water (Stone) is the assistant. Bars and Sphere are
   alternatives in settings. Accent colour and dark mode follow the watch's own
   settings and can be overridden.
-- **Voice:** Pebble dictation first (`dictation_session_*`, confirmation and
-  error dialogs off). An own listening screen on the raw microphone comes later;
-  dictation stays as the fallback.
+- **Voice:** Pebble dictation (`dictation_session_*`, confirmation and error
+  dialogs off) with our own look: the system pushes its voice window on the
+  app's window stack, so a layer of ours lies over it. If a firmware ever puts
+  that window elsewhere, the system's look comes back by itself. The assistant
+  does not follow the real loudness, which dictation does not report.
+- **Raw microphone:** not used. It would need a second service that turns speech
+  into text (Claude takes no audio), the system draws a banner over the app, and
+  it is not known to arrive whole on a Pebble Time 2 with an iPhone. Try that on
+  a real watch before building on it.
 - **Launch:** holding a quick-launch button starts listening at once. A tap or
   the launcher opens the home stack.
 - **Home stack:** running timers and whatever is due within 15 minutes, then the
@@ -62,15 +68,26 @@ There is no server of ours.
    days or hours, cards the model fills in itself.
 3. **0.3** own MCP servers, also for reading and finishing Todoist tasks, which
    the plugin cannot do. Sign-in with a token or headers.
-4. **0.4** own listening screen that reacts to the voice.
+4. **0.4** own listening screen over the system's dictation.
 5. **Later** sign-in through the browser (OAuth) for MCP servers. `Pebble.oauth`
-   is only for plugins so far.
+   is only for plugins so far. Possible without a server of ours: the browser
+   ends on a `http://localhost` address that does not load, and the user copies
+   it into the settings page. First to find out: whether Rohlík gives a client
+   without a secret a refresh token.
+
+Before publishing: Google's terms allow only its paid Gemini service in apps
+offered in the EEA, and the settings page mentions the free tier.
 
 ## Watch states
 
 `HOME -> LISTEN -> THINK <-> ACT -> ANSWER | ERROR`, with CONFIRM over THINK, ACT or
 ANSWER while the phone waits for a yes: Up is yes, Down is no, Back cancels the
 whole question.
+
+LISTEN and the start of THINK lie over the system's voice window. The assistant
+rests while the phone gets ready, and only when the watch really records does it
+show "Listening". Select ends the recording. So do 15 seconds, and on firmware
+newer than 4.48.4 also two seconds of silence.
 
 Back cancels a running request. After a hold launch, Back on an answer or an
 error leaves the app; otherwise it returns to HOME. Select means "talk", and on

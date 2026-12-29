@@ -386,6 +386,8 @@ void orb_draw(GContext *ctx) {
 
 static void prv_frame(void *context) {
   s_timer = NULL;
+  // A window of the system may have come up over ours, which nobody reports.
+  if (s_layer && layer_get_window(s_layer) != window_stack_get_top_window()) s_layer = NULL;
   if (!s_layer) return;
   s_t += FRAME_MS / 1000.0f;
   layer_mark_dirty(s_layer);
@@ -420,8 +422,10 @@ void orb_set_icon(GDrawCommandImage *icon) {
   s_icon = icon;
 }
 
-void orb_animate(Layer *layer) {
+bool orb_animate(Layer *layer) {
+  if (layer == s_layer) return false;
   s_layer = layer;
   s_since = s_t - TRANSITION_S;
   prv_run();
+  return true;
 }

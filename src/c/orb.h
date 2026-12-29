@@ -11,5 +11,6 @@ void orb_place(OrbState state, GPoint center, int percent);
 // Drawn inside the orb while acting; NULL for none.
 void orb_set_icon(GDrawCommandImage *icon);
 void orb_draw(GContext *ctx);
-// Redraws `layer` while there is something to animate. NULL stops.
-void orb_animate(Layer *layer);
+// Redraws `layer` while there is something to animate and its window is on top. NULL stops.
+// Returns whether it did not redraw this layer already.
+bool orb_animate(Layer *layer);
