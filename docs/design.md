@@ -1,0 +1,129 @@
+# Skippy: design
+
+A voice assistant watchapp for Pebble. The watch draws and keeps time; PebbleKit
+JS on the phone talks to the model the user picked, with the user's own key.
+There is no server of ours.
+
+## Decisions
+
+- **Look:** a pebble on water (Stone) is the assistant. Bars and Sphere are
+  alternatives in settings. Accent colour and dark mode follow the watch's own
+  settings and can be overridden.
+- **Voice:** Pebble dictation first (`dictation_session_*`, confirmation and
+  error dialogs off). An own listening screen on the raw microphone comes later;
+  dictation stays as the fallback.
+- **Launch:** holding a quick-launch button starts listening at once. A tap or
+  the launcher opens the home stack.
+- **Home stack:** running timers and whatever is due within 15 minutes, then the
+  last answer for 10 minutes, then later alarms, reminders and the next system
+  alarm; the assistant waits below.
+- **Conversation:** a follow-up within 5 minutes continues it, then it starts
+  fresh. No history screen.
+- **Timers and alarms live on the watch**, so they ring without the phone.
+- **Risky actions** (unlock, delete, message someone) will wait for a button on
+  the watch. Nothing in 0.1 is risky, so that screen comes with plugins.
+- **Watches:** emery (Time 2) first, gabbro (Round 2) and flint (2 Duo) from the
+  same code. The older microphone watches could follow. No aplite (no mic).
+- **Languages:** interface in Czech and English; answers in the language spoken.
+
+## Milestones
+
+1. **0.1** dictation, model providers, timers/alarms/reminders, currency and
+   calculation widgets, web search where the provider has it, settings page.
+2. **0.2** Pebble plugins as tools (Home Assistant, Todoist, calendar, weather),
+   calendar and weather cards, confirmation screen.
+3. **0.3** own MCP servers.
+4. **0.4** own listening screen that reacts to the voice.
+
+## Watch states
+
+`HOME -> LISTEN -> THINK <-> ACT -> ANSWER | ERROR`
+
+Back cancels a running request. After a hold launch, Back on an answer or an
+error leaves the app; otherwise it returns to HOME. Select means "talk", and on
+an error it asks the same question again where that can help.
+
+## Messages
+
+AppMessage dictionaries, one message at a time, each queued until the previous
+one was acknowledged. `OP` says what it is. `SEQ` is the question's number; the
+watch raises it for each question and both sides drop messages for an old one.
+All strings are UTF-8.
+
+Watch to phone:
+
+| OP | Name | Fields |
+|---|---|---|
+| 1 | ASK | `SEQ`, `TEXT` the transcript, `CLOCKS` see below |
+| 2 | CANCEL | `SEQ` |
+| 3 | CLOCK_RESULT | `SEQ`, `KIND` 0 ok, 1 time already passed, 2 list full, 3 no such item |
+
+`CLOCKS` lists what is set, one per line: `id<TAB>kind<TAB>unix seconds<TAB>label`.
+Kinds: 1 timer, 2 alarm, 3 reminder. Empty string when nothing is set.
+
+Phone to watch:
+
+| OP | Name | Fields |
+|---|---|---|
+| 10 | SETTINGS | `ORB` 0 stone, 1 bars, 2 sphere; `ACCENT` 0xRRGGBB; `DARK` 0/1; `LANG` 0 English, 1 Czech; `READY` 1 when the chosen provider can be asked (key or own address, and a model) |
+| 11 | STATUS | `SEQ`, `KIND` 1 thinking, 2 acting; `ICON` 0 none, 1 money, 2 calculation, 3 clock, 4 search; `TEXT` what (max 40 bytes), `DETAIL` where (max 40 bytes) |
+| 12 | ANSWER | `SEQ`, `MORE` 1 when the text is still being written; `TEXT` (max 1000 bytes, may be empty with `MORE` or a card), `CARD` 0 none, 1 value, 2 countdown; `CAPTION` (max 40 bytes), `VALUE` (max 20 bytes), `UNIT` (max 16 bytes), `WHEN` unix seconds for a countdown |
+| 13 | ERROR | `SEQ`, `KIND` 1 no key set, 2 no internet, 3 key refused, 4 out of credit or rate limited, 5 provider error, 6 took too long, 7 the model refused, 8 allow the connection on the phone; `TEXT` optional detail (max 100 bytes) |
+| 14 | CLOCK_ADD | `SEQ`, `KIND` 1/2/3, `WHEN` unix seconds, `DURATION` seconds (timers), `TEXT` label (max 45 bytes) |
+| 15 | CLOCK_REMOVE | `SEQ`, `ID` item id, or 0 for all of `KIND` (0 = every kind) |
+
+- The phone sends SETTINGS when its JavaScript starts and after every change.
+  The watch holds an ASK until SETTINGS arrived once, because messages sent
+  before the JavaScript runs are lost.
+- The watch answers each CLOCK_ADD and CLOCK_REMOVE with one CLOCK_RESULT; the
+  phone sends one at a time and waits for it (5 s).
+- ANSWER comes with `MORE` for each card, as soon as a tool produced it, and
+  once more with the finished text and the last card.
+- The phone gives up after 75 s, the watch after 90 s.
+
+## Phone side
+
+```
+src/pkjs/index.js      Pebble events, one running question, settings page messages
+src/pkjs/link.js       AppMessage queue, byte-safe text limits
+src/pkjs/settings.js   localStorage, follows the watch's accent, dark mode, language
+src/pkjs/agent.js      conversation store and the model/tool loop
+src/pkjs/providers.js  provider table (URL, default model, quirks)
+src/pkjs/anthropic.js  adapter: Anthropic Messages API
+src/pkjs/openai.js     adapter: Chat Completions (OpenRouter, Gemini, OpenAI, custom)
+src/pkjs/tools.js      tool definitions and what they do
+src/pkjs/calc.js       arithmetic parser
+src/pkjs/http.js       XHR with a real timeout
+config.html            settings page, bundled in the app
+```
+
+JavaScript limits: ES2015 syntax only (no async/await, object spread, `?.`,
+`??`). On the iPhone there is no fetch, URL, TextEncoder or crypto; XHR delivers
+the whole body at once and ignores `timeout`. `localeCompare` breaks in the
+emulator.
+
+Keys are stored in the app's own localStorage on the phone, unencrypted, and are
+only sent to the chosen provider. The settings page only ever learns that a key
+is set.
+
+## Settings page messages
+
+Page to phone (`Pebble.sendMessage("pkjs", …)`), each answered:
+
+| Message | Answer |
+|---|---|
+| `{type:"get"}` | the state below |
+| `{type:"set", values:{…}}` | the state after saving; keys: `provider`, `model`, `baseUrl`, `orb`, `accent`, `theme`, `lang`, `about`, `search` |
+| `{type:"setKey", provider, key}` | the state (empty key removes it) |
+| `{type:"models"}` | `{models:[{id,name}]}` or `{error}` |
+| `{type:"test"}` | `{ok:true, text}` or `{error}` |
+
+State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasKey,needsUrl,keyUrl,canSearch}], model, baseUrl, orb, accent, theme, lang, about, search, following:{accent,dark,lang}}`
+
+- `provider`: `anthropic`, `openrouter`, `gemini`, `openai`, `custom`; `model` and
+  `baseUrl` belong to the chosen provider and are stored per provider.
+- `orb`: `stone`, `bars`, `sphere`. `accent`: `pebble` or `#RRGGBB`. `theme`:
+  `pebble`, `light`, `dark`. `lang`: `auto`, `cs`, `en`.
+- `about`: up to 500 characters the user wants the assistant to know (home town,
+  currency, units). It goes into the system prompt.
+- `following` is what "follow Pebble" currently resolves to.

@@ -1,0 +1,198 @@
+const http = require('./http');
+const link = require('./link');
+const settings = require('./settings');
+const tools = require('./tools');
+
+const CLOCK_MS = 5 * 1000;
+const FOLLOW_UP_MS = 5 * 60 * 1000;
+const MAX_QUESTIONS = 20;
+const MAX_ROUNDS = 8;
+
+// Under a card, or after something was set or cancelled, when the model fails before its last word.
+const CUT_SHORT = {
+  en: ['The rest of the answer did not arrive.', ' Check what is set.'],
+  cs: ['Zbytek odpovědi nedorazil.', ' Zkontroluj, co je nastavené.']
+};
+
+const KIND_NAMES = ['', 'timer', 'alarm', 'reminder'];
+
+const SYSTEM = [
+  'You are Skippy, a voice assistant on a Pebble watch.',
+  'The question was spoken and went through speech recognition, so words can be misheard. Work out what was most likely meant and do not comment on it.',
+  'Answer in the language of the question. In Czech address the user informally (tykání).',
+  'Answer in one or two short sentences of plain text with the most important thing first: no Markdown, no emoji. Be longer only when explicitly asked to.',
+  'When a tool says that the watch shows a result, do not repeat that number; say only what adds to it.',
+  'Use the tools for anything that involves time, money or arithmetic. Never say something was done unless the tool reported success.',
+  'Ask one short question back only when the request really cannot be done without it.',
+  'Each question starts with context from the watch: the current local time and what is set. The user did not say it.'
+].join('\n');
+
+function systemPrompt(about) {
+  return about ? `${SYSTEM}\n\nInformation from the user about themselves:\n${about}` : SYSTEM;
+}
+
+function clockLine(line, now) {
+  const parts = line.split('\t');
+  const when = new Date(Number(parts[2]) * 1000);
+  // The watch cuts a list that is too long, so the last line can be incomplete.
+  if (parts.length < 4 || !KIND_NAMES[parts[1]] || !(when > 0)) return '';
+  const left = parts[1] === '1' ? `, ${Math.max(0, Math.round((when - now) / 1000))} s left` : '';
+  return `- id ${parts[0]}: ${KIND_NAMES[parts[1]]} at ${tools.localTime(when)}${left}${parts[3] && ` "${parts[3]}"`}`;
+}
+
+function userMessage(question, now) {
+  const offset = -now.getTimezoneOffset();
+  const utc = `UTC${offset < 0 ? '-' : '+'}${tools.pad(Math.floor(Math.abs(offset) / 60))}:${tools.pad(Math.abs(offset) % 60)}`;
+  const day = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][now.getDay()];
+  const clocks = String(question.clocks || '').split('\n').map((line) => clockLine(line, now)).filter(Boolean);
+  return [
+    '[Context]',
+    `Now: ${day} ${tools.localTime(now)} (${utc})`,
+    clocks.length ? `Set on the watch:\n${clocks.join('\n')}` : 'Set on the watch: nothing',
+    '[Question]',
+    question.text
+  ].join('\n');
+}
+
+// The watch shows plain text.
+function plain(text) {
+  return text
+    .replace(/^\s*```.*$/gm, '')
+    .replace(/`/g, '')
+    // Citations: a bracket with nothing but links, 【1†source】, [1], and bare addresses.
+    .replace(/\s*\((?:\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)[\s,;]*)+\)/g, '')
+    .replace(/\s*【[^】]*】/g, '')
+    .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    .replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, '')
+    .replace(/\s*\(\s*https?:\/\/[^\s)]*\s*\)/g, '')
+    .replace(/\s*<?https?:\/\/[^\s>)]*[^\s>).,;:!?]>?/g, '')
+    .replace(/^\s*([-*_])(?:\s*\1){2,}\s*$/gm, '')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*[-*+•]\s+/gm, '- ')
+    .replace(/(\*\*|__)(\S(?:.*?\S)?)\1/g, '$2')
+    // Single marks only around whole words, so that 2*3*4 and snake_case survive.
+    .replace(/(^|[\s("„])([*_])(\S(?:[^*_\n]*\S)?)\2(?=$|[\s).,;:!?"“])/gm, '$1$3')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// The last conversation. Kept here as well, so that it goes on when storing it fails.
+let current;
+
+// A copy to work on, so that a question that fails or is cancelled leaves no trace.
+function openConversation(config) {
+  if (current === undefined) current = settings.read('conversation');
+  const system = systemPrompt(config.about);
+  const signature = JSON.stringify([config.provider.id, config.baseUrl, config.model, config.search, tools.definitions]);
+  const goesOn = current && current.signature === signature && current.system === system &&
+    Date.now() - current.at < FOLLOW_UP_MS && current.questions < MAX_QUESTIONS;
+  if (goesOn) return Object.assign({}, current, { messages: current.messages.slice() });
+  return { signature: signature, system: system, messages: [], container: null, searchOff: false, questions: 0, at: 0 };
+}
+
+function keepConversation(conversation) {
+  conversation.at = Date.now();
+  conversation.questions += 1;
+  current = conversation;
+  settings.write('conversation', conversation);
+}
+
+// Answers one question {seq, text, clocks} through `send`. `done` resolves when the final answer
+// is out and rejects with the failure (or the reason given to cancel) otherwise.
+function ask(question, config, send) {
+  const signal = new http.Signal();
+  const deadline = setTimeout(() => signal.cancel(http.failure(6)), config.timeout);
+  const ranCalls = {};
+  let clockResult = () => {};
+  let card = null;
+  let acted = false;
+
+  const say = (message) => send(Object.assign({ SEQ: question.seq }, message));
+  const sayThinking = () => say({ OP: link.OP.STATUS, KIND: 1, ICON: 0, TEXT: '', DETAIL: '' });
+  const sayAnswer = (text, more) => say(Object.assign({ OP: link.OP.ANSWER, MORE: more, TEXT: text, CARD: 0 }, card));
+
+  const ctx = {
+    lang: config.lang,
+    signal: signal,
+    status: (text, detail, icon) => say({ OP: link.OP.STATUS, KIND: 2, ICON: icon, TEXT: text, DETAIL: detail }),
+    // shortcut: CLOCK_RESULT does not say which message it answers, so one that comes after the
+    // time-out is taken for the next one; give clock messages a number if that ever shows.
+    clock: (message) => http.bounded(signal, CLOCK_MS, (resolve) => {
+      clockResult = resolve;
+      say(message);
+    }).then((result) => {
+      if (result === 0) acted = true;
+      return result;
+    })
+  };
+
+  const runCall = (call) => {
+    if (call.error) return Promise.resolve({ content: call.error, isError: true });
+    const key = `${call.name} ${JSON.stringify(call.args)}`;
+    if (ranCalls[key]) {
+      return Promise.resolve({ content: 'Not run: the same call was already made for this question.', isError: true });
+    }
+    ranCalls[key] = true;
+    return tools.run(call.name, call.args, ctx);
+  };
+
+  const runCalls = (calls) => calls.reduce((before, call) => before.then((results) => runCall(call).then((result) => {
+    if (signal.reason) throw signal.reason;
+    let content = result.content;
+    if (result.card) {
+      content += card
+        ? ' The watch now shows this instead of the earlier result; if the user asked for that one too, say it in the answer.'
+        : ' The watch already shows this in large type.';
+      card = result.card;
+      sayAnswer('', true);
+    }
+    return results.concat({ id: call.id, content: content, isError: !!result.isError });
+  })), Promise.resolve([]));
+
+  const round = (conversation, number) =>
+    config.adapter.turn(config, conversation, tools.definitions, signal).then((reply) => {
+      if (reply.done) return reply;
+      if (number === MAX_ROUNDS) throw http.failure(5, 'Too many steps');
+      if (!reply.calls.length) return round(conversation, number + 1);
+      return runCalls(reply.calls).then((results) => {
+        config.adapter.addResults(conversation, results);
+        sayThinking();
+        return round(conversation, number + 1);
+      });
+    });
+
+  const done = new Promise((resolve) => {
+    sayThinking();
+    const conversation = openConversation(config);
+    conversation.messages.push({ role: 'user', content: userMessage(question, new Date()) });
+    resolve(round(conversation, 1).then((reply) => {
+      const text = link.shorten(plain(reply.text), 1000);
+      if (!text && !card) throw http.failure(5, 'The model sent an empty answer');
+      sayAnswer(text, false);
+      if (!reply.unfinished) keepConversation(conversation);
+    }).catch((error) => {
+      // As an error it would hide what was done, and the watch would offer to do it again.
+      if (!error.kind || !(card || acted)) throw error;
+      const text = CUT_SHORT[config.lang].slice(0, acted ? 2 : 1).join('');
+      sayAnswer(text, false);
+      // "Cancel it" has to find what was done, unless a call is still without its result.
+      const messages = conversation.messages;
+      if (messages[messages.length - 1].role === 'assistant') return;
+      messages.push({ role: 'assistant', content: text });
+      keepConversation(conversation);
+    }));
+  });
+  const stopClock = () => clearTimeout(deadline);
+  done.then(stopClock, stopClock);
+
+  return {
+    seq: question.seq,
+    done: done,
+    cancel: (reason) => signal.cancel(reason),
+    clockResult: (kind) => clockResult(kind)
+  };
+}
+
+module.exports = { ask, plain };

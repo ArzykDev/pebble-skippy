@@ -1,0 +1,311 @@
+const http = require('./http');
+const link = require('./link');
+const providers = require('./providers');
+const anthropic = require('./anthropic');
+const openai = require('./openai');
+
+const ORBS = ['stone', 'bars', 'sphere'];
+const THEMES = ['pebble', 'light', 'dark'];
+const LANGS = ['auto', 'cs', 'en'];
+
+// Display names of the accents the watch offers (libpebble3, TimelineColor).
+const BLUE = '#00AAFF';
+const ACCENTS = {
+  'Sunset Orange': '#FF5555',
+  'Chrome Yellow': '#FFAA00',
+  'Yellow': '#FFFF00',
+  'Green': '#00FF00',
+  'Cyan': '#00FFFF',
+  'Vivid Cerulean': BLUE,
+  'Baby Blue Eyes': '#AAAAFF',
+  'Lavender Indigo': '#AA55FF',
+  'Shocking Pink (Crayola)': '#FF55FF',
+  'Shocking Pink': '#FF55FF',
+  'Brilliant Rose': '#FF55AA'
+};
+
+const ERRORS = {
+  en: {
+    url: 'The address must start with http:// or https://',
+    key: 'That does not look like a key',
+    noKey: 'Add your key first',
+    noUrl: 'Fill in the server address first',
+    noModel: 'Fill in the model first',
+    2: 'No internet',
+    3: 'The provider refused the key',
+    4: 'Out of credit or too many requests',
+    5: 'The provider reported an error',
+    6: 'It took too long',
+    7: 'The model refused to answer',
+    8: 'Allow the connection in the Pebble app and try again'
+  },
+  cs: {
+    url: 'Adresa musí začínat http:// nebo https://',
+    key: 'Tohle nevypadá jako klíč',
+    noKey: 'Nejdřív vlož klíč',
+    noUrl: 'Nejdřív vyplň adresu serveru',
+    noModel: 'Nejdřív vyplň model',
+    2: 'Bez internetu',
+    3: 'Poskytovatel klíč odmítl',
+    4: 'Došel kredit nebo je požadavků moc',
+    5: 'Poskytovatel ohlásil chybu',
+    6: 'Trvalo to moc dlouho',
+    7: 'Model odmítl odpovědět',
+    8: 'Povol připojení v aplikaci Pebble a zkus to znovu'
+  }
+};
+
+// ---- storage, also used by agent.js and tools.js
+
+function read(name) {
+  try {
+    return JSON.parse(localStorage.getItem(name) || 'null');
+  } catch (error) {
+    return null;
+  }
+}
+
+function write(name, value) {
+  try {
+    localStorage.setItem(name, JSON.stringify(value));
+    return true;
+  } catch (error) {
+    console.log(`Could not store "${name}"`);
+    return false;
+  }
+}
+
+function load() {
+  const defaults = {
+    provider: 'anthropic', models: {}, baseUrls: {},
+    orb: 'stone', accent: 'pebble', theme: 'pebble', lang: 'auto', about: '', search: true
+  };
+  return Object.assign(defaults, read('settings'));
+}
+
+// ---- what "follow Pebble" means right now
+
+function inSchedule(schedule, date) {
+  const match = /^(\d\d):(\d\d)-(\d\d):(\d\d)$/.exec(schedule || '');
+  if (!match) return false;
+  const from = match[1] * 60 + Number(match[2]);
+  const to = match[3] * 60 + Number(match[4]);
+  const now = date.getHours() * 60 + date.getMinutes();
+  return from < to ? now >= from && now < to : now >= from || now < to;
+}
+
+function following() {
+  const pebble = read('pebble') || {};
+  const language = typeof navigator === 'undefined' ? '' : String(navigator.language);
+  return {
+    accent: pebble.accent || BLUE,
+    dark: pebble.dark === 'On' || (pebble.dark === 'Schedule' && inSchedule(pebble.schedule, new Date())),
+    // The iPhone gives the app's language, which is never Czech, with the phone's region: en_CZ.
+    lang: /^(cs|sk)(?![a-z])|_(CZ|SK)(?![a-z])/i.test(language) ? 'cs' : 'en'
+  };
+}
+
+function onWatchSettings(envelope, changed) {
+  const text = {};
+  ((envelope && envelope.instances) || []).forEach((instance) => {
+    const value = instance.properties && instance.properties.value;
+    if (value && value.shortText) text[instance.instanceId] = value.shortText.text;
+  });
+  const before = read('pebble') || {};
+  const after = {
+    accent: text.themeHighlightColor ? ACCENTS[text.themeHighlightColor] || BLUE : before.accent,
+    dark: text.darkMode || before.dark,
+    schedule: text.darkModeSchedule || before.schedule
+  };
+  if (JSON.stringify(after) === JSON.stringify(before)) return;
+  write('pebble', after);
+  changed();
+}
+
+// Calls `changed` whenever the watch's own accent or dark mode changes. Without the API, or when
+// the user refuses it, the last known values stay.
+function follow(changed) {
+  if (typeof Pebble.subscribeToSource !== 'function') return;
+  try {
+    Pebble.subscribeToSource({
+      category: 'watch',
+      item: 'text_setting',
+      onData: (envelope) => onWatchSettings(envelope, changed),
+      onError: (error) => console.log(`Watch settings not available: ${error && error.code}`)
+    });
+  } catch (error) {
+    console.log(`Watch settings not available: ${error.message}`);
+  }
+}
+
+// ---- for the rest of the app
+
+function currentLang(stored) {
+  return stored.lang === 'auto' ? following().lang : stored.lang;
+}
+
+// The key is in here: pass this to agent.js and the adapters only.
+function config() {
+  const stored = load();
+  const provider = providers.get(stored.provider);
+  const key = (read('keys') || {})[provider.id] || '';
+  const model = stored.models[provider.id] || provider.defaultModel;
+  const baseUrl = stored.baseUrls[provider.id] || provider.baseUrl;
+  // A model on the user's own network may need no key.
+  const reachable = provider.needsUrl ? !!baseUrl : !!key;
+  return {
+    provider: provider,
+    adapter: provider.kind === 'anthropic' ? anthropic : openai,
+    baseUrl: baseUrl,
+    model: model,
+    key: key,
+    reachable: reachable,
+    ready: reachable && !!model,
+    search: stored.search && provider.canSearch,
+    about: stored.about,
+    lang: currentLang(stored),
+    timeout: 75000
+  };
+}
+
+// The SETTINGS message.
+function message() {
+  const stored = load();
+  const pebble = following();
+  return {
+    OP: link.OP.SETTINGS,
+    ORB: ORBS.indexOf(stored.orb),
+    ACCENT: parseInt((stored.accent === 'pebble' ? pebble.accent : stored.accent).slice(1), 16),
+    DARK: stored.theme === 'pebble' ? pebble.dark : stored.theme === 'dark',
+    LANG: currentLang(stored) === 'cs' ? 1 : 0,
+    READY: config().ready
+  };
+}
+
+// ---- the settings page
+
+function state() {
+  const stored = load();
+  const keys = read('keys') || {};
+  return {
+    provider: stored.provider,
+    providers: providers.list.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      defaultModel: provider.defaultModel,
+      suggestions: provider.suggestions,
+      hasKey: !!keys[provider.id],
+      needsUrl: provider.needsUrl,
+      keyUrl: provider.keyUrl,
+      canSearch: provider.canSearch
+    })),
+    // Empty means the provider's default.
+    model: stored.models[stored.provider] || '',
+    baseUrl: stored.baseUrls[stored.provider] || '',
+    orb: stored.orb,
+    accent: stored.accent,
+    theme: stored.theme,
+    lang: stored.lang,
+    about: stored.about,
+    search: stored.search,
+    following: following()
+  };
+}
+
+const oneOf = (allowed) => (value) => (allowed.indexOf(value) >= 0 ? value : undefined);
+
+// Each returns the value to store, or undefined when it is not valid.
+const CLEAN = {
+  provider: (value) => (providers.get(value) ? value : undefined),
+  model: (value) => (typeof value === 'string' && /^\S{0,200}$/.test(value.trim()) ? value.trim() : undefined),
+  baseUrl: (value) => {
+    if (typeof value !== 'string') return undefined;
+    const url = value.trim().replace(/\/+$/, '');
+    return !url || (url.length <= 300 && /^https?:\/\/[^\s/]\S*$/i.test(url)) ? url : undefined;
+  },
+  orb: oneOf(ORBS),
+  accent: (value) => {
+    if (value === 'pebble') return value;
+    return /^#[0-9a-f]{6}$/i.test(value) ? value.toUpperCase() : undefined;
+  },
+  theme: oneOf(THEMES),
+  lang: oneOf(LANGS),
+  about: (value) => (typeof value === 'string' && value.length <= 500 ? value.trim() : undefined),
+  search: (value) => (typeof value === 'boolean' ? value : undefined)
+};
+
+function save(values) {
+  if (!values || typeof values !== 'object') throw new Error('Nothing to set');
+  const stored = load();
+  const clean = {};
+  Object.keys(values).forEach((name) => {
+    clean[name] = Object.prototype.hasOwnProperty.call(CLEAN, name) ? CLEAN[name](values[name]) : undefined;
+    if (clean[name] === undefined) {
+      throw new Error(name === 'baseUrl' ? ERRORS[currentLang(stored)].url : `Not a valid value: ${name}`);
+    }
+  });
+  const provider = clean.provider || stored.provider;
+  if (clean.model !== undefined) stored.models[provider] = clean.model;
+  // A fixed address stays fixed, so that a key never goes anywhere but to its provider.
+  if (clean.baseUrl !== undefined && providers.get(provider).needsUrl) stored.baseUrls[provider] = clean.baseUrl;
+  delete clean.model;
+  delete clean.baseUrl;
+  if (!write('settings', Object.assign(stored, clean))) throw new Error('Storage is full');
+}
+
+function saveKey(provider, value) {
+  // Printable ASCII only: it becomes an HTTP header.
+  const key = typeof value === 'string' ? value.trim() : null;
+  if (!providers.get(provider)) throw new Error('Unknown provider');
+  if (key === null || !/^[\x21-\x7e]{0,500}$/.test(key)) throw new Error(ERRORS[currentLang(load())].key);
+  const keys = read('keys') || {};
+  if (key) keys[provider] = key;
+  else delete keys[provider];
+  if (!write('keys', keys)) throw new Error('Storage is full');
+}
+
+function testModel(current) {
+  if (!current.ready) throw http.failure(1);
+  const conversation = { messages: [{ role: 'user', content: 'Reply with just the word OK.' }] };
+  return current.adapter.turn(Object.assign(current, { search: false }), conversation, [])
+    .then((reply) => ({ ok: true, text: String(reply.text || '').slice(0, 200) }));
+}
+
+function answer(request, changed) {
+  // The Pebble app gives up on a reply after 30 s.
+  const current = Object.assign(config(), { timeout: 25000 });
+  switch (request && request.type) {
+    case 'get':
+      return state();
+    case 'set':
+      save(request.values);
+      changed();
+      return state();
+    case 'setKey':
+      saveKey(request.provider, request.key);
+      changed();
+      return state();
+    case 'models':
+      if (!current.reachable) throw http.failure(1);
+      return current.adapter.listModels(current).then((models) => ({ models: models }));
+    case 'test':
+      return testModel(current);
+    default:
+      throw new Error('Unknown message');
+  }
+}
+
+// Answers a message from the settings page. Always resolves; `changed` is called after a change.
+function handle(request, changed) {
+  return new Promise((resolve) => resolve(answer(request, changed))).catch((error) => {
+    let name = error.kind;
+    if (name === 1) {
+      const current = config();
+      name = current.reachable ? 'noModel' : current.provider.needsUrl ? 'noUrl' : 'noKey';
+    }
+    const summary = ERRORS[currentLang(load())][name];
+    return { error: [summary, error.message].filter(Boolean).join(': ') };
+  });
+}
+
+module.exports = { read, write, config, message, follow, handle, inSchedule };

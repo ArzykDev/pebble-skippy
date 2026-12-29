@@ -1,0 +1,146 @@
+{
+  "name": "skippy",
+  "author": "Arzyk",
+  "version": "0.1.0",
+  "license": "MIT",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "pebble": {
+    "displayName": "Skippy",
+    "uuid": "4e13ecef-2351-43e4-a7c0-e4c7650e462d",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery",
+      "gabbro",
+      "flint"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "configPage": "config.html",
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "api.frankfurter.dev"
+          ]
+        },
+        "reason": "To look up exchange rates",
+        "required": false
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "api.anthropic.com"
+          ]
+        },
+        "reason": "To ask Claude, if you pick Anthropic",
+        "required": false
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "openrouter.ai"
+          ]
+        },
+        "reason": "To ask the model you choose, if you pick OpenRouter",
+        "required": false
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "generativelanguage.googleapis.com"
+          ]
+        },
+        "reason": "To ask Gemini, if you pick Google",
+        "required": false
+      },
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "api.openai.com"
+          ]
+        },
+        "reason": "To ask GPT, if you pick OpenAI",
+        "required": false
+      },
+      {
+        "name": "LocalNetwork",
+        "reason": "To reach a model running on your own network",
+        "required": false
+      },
+      {
+        "name": "ReadWatchSettings",
+        "reason": "To match your watch's accent colour and dark mode",
+        "required": false
+      }
+    ],
+    "messageKeys": [
+      "OP",
+      "SEQ",
+      "KIND",
+      "TEXT",
+      "DETAIL",
+      "ICON",
+      "CLOCKS",
+      "ORB",
+      "ACCENT",
+      "DARK",
+      "LANG",
+      "READY",
+      "MORE",
+      "CARD",
+      "CAPTION",
+      "VALUE",
+      "UNIT",
+      "WHEN",
+      "DURATION",
+      "ID"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "png",
+          "name": "MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        },
+        {
+          "type": "png",
+          "name": "BAR_SNOOZE",
+          "file": "images/bar_snooze.png"
+        },
+        {
+          "type": "png",
+          "name": "BAR_DISMISS",
+          "file": "images/bar_dismiss.png"
+        },
+        {
+          "type": "raw",
+          "name": "ICON_MONEY",
+          "file": "images/money.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "ICON_CLOCK",
+          "file": "images/clock.pdc"
+        }
+      ]
+    }
+  }
+}

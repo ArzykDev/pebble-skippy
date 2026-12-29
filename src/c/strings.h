@@ -1,0 +1,42 @@
+// Every text the watch itself shows, English and Czech.
+#pragma once
+#include "app.h"
+
+#define S_ASK tr("Ask me anything", "Zeptej se na cokoli")
+#define S_SETUP tr("Set me up in the Pebble app", "Nastav mě v aplikaci Pebble")
+#define S_LISTENING tr("Listening", "Poslouchám")
+#define S_LAST_ANSWER tr("Last answer", "Poslední odpověď")
+#define S_TIMER tr("Timer", "Časovač")
+#define S_ALARM tr("Alarm", "Budík")
+#define S_REMINDER tr("Reminder", "Připomínka")
+#define S_WATCH_ALARM tr("Watch alarm", "Budík v hodinkách")
+#define S_TIMER_DONE tr("Time's up", "Čas vypršel")
+#define S_CANCEL tr("Cancel", "Zrušit")
+#define S_SHOW tr("Show", "Zobrazit")
+#define S_TODAY tr("today", "dnes")
+#define S_TOMORROW tr("tomorrow", "zítra")
+#define S_IN_MIN tr("in %d min", "za %d min")
+#define S_IN_H tr("in %d:%02d h", "za %d:%02d h")
+
+#define S_E_NO_PHONE tr("Phone not connected", "Telefon není připojený")
+#define S_E_NO_PHONE_HINT tr("Timers still ring without it.", "Časovače zazvoní i bez něj.")
+#define S_E_NO_KEY tr("No key yet", "Chybí klíč")
+#define S_E_NO_KEY_HINT tr("Add one in Skippy's settings in the Pebble app.", "Přidej ho v nastavení Skippyho v aplikaci Pebble.")
+#define S_E_INTERNET tr("No internet", "Bez internetu")
+#define S_E_KEY tr("Key refused", "Klíč neplatí")
+#define S_E_KEY_HINT tr("Check it in Skippy's settings.", "Zkontroluj ho v nastavení Skippyho.")
+#define S_E_CREDIT tr("Limit reached", "Vyčerpaný limit")
+#define S_E_CREDIT_HINT tr("Your provider account is out of credit or too busy.", "Účet u poskytovatele nemá kredit nebo je přetížený.")
+#define S_E_PROVIDER tr("Something went wrong", "Něco se pokazilo")
+#define S_E_SLOW tr("That took too long", "Trvalo to moc dlouho")
+#define S_E_REFUSED tr("I can't help with that", "S tímhle nepomůžu")
+#define S_E_ALLOW tr("Allow it on your phone", "Povol to v telefonu")
+#define S_E_ALLOW_HINT tr("The Pebble app is asking. Then press Select.", "Aplikace Pebble se ptá. Pak stiskni Select.")
+#define S_E_DICTATION tr("Didn't catch that", "Nerozuměl jsem")
+#define S_E_RETRY tr("Press Select to try again.", "Stiskni Select a zkus to znovu.")
+
+static inline const char *day_name(int weekday) {
+  static const char *const EN[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+  static const char *const CS[] = { "ne", "po", "út", "st", "čt", "pá", "so" };
+  return tr(EN[weekday], CS[weekday]);
+}
