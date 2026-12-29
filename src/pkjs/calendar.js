@@ -66,12 +66,11 @@ function makeCard(events, day, lang) {
     let time = event.allDay ? '' : dates.clockTime(event.start);
     // Its start would read as a time on the listed day.
     if (starts < first && time) time = dates.localDay(event.end) === first ? `${texts.until} ${dates.clockTime(new Date(event.end.getTime() + 1))}` : '';
-    const name = day || starts <= first ? '' : dates.weekday(event.start, lang).slice(0, lang === 'cs' ? 2 : 3);
+    const name = day || starts <= first ? '' : dates.shortDay(event.start, lang);
     return `${[name, time].filter(Boolean).join(' ') || texts.allDay}\t${link.shorten(event.name.replace(/\s+/g, ' '), 48)}\n`;
   });
   if (events.length > MAX_ROWS) rows.push(`\t${texts.more(events.length - MAX_ROWS)}\n`);
-  const title = day ? dates.dayName(day, lang) || texts.today : texts.soon;
-  return { CARD: LIST, CAPTION: title.charAt(0).toUpperCase() + title.slice(1), ROWS: rows.join('') };
+  return { CARD: LIST, CAPTION: dates.capital(day ? dates.dayName(day, lang) || texts.today : texts.soon), ROWS: rows.join('') };
 }
 
 function run(args, ctx) {

@@ -20,7 +20,7 @@ function headers(config) {
 }
 
 // One model call. Appends the reply to conversation.messages and resolves with either
-// {done: true, text, unfinished} or {done: false, calls: [{id, name, args, error}]}.
+// {done: true, text, unfinished} or {done: false, calls: [{id, name, args, error}], searching}.
 // No calls means: just ask again.
 function turn(config, conversation, tools, signal) {
   const requestHeaders = headers(config);
@@ -62,7 +62,14 @@ function turn(config, conversation, tools, signal) {
     if (reply.stop_reason === 'pause_turn') return { done: false, calls: [] };
     const calls = reply.content.filter((block) => block.type === 'tool_use');
     if (reply.stop_reason === 'tool_use') {
-      return { done: false, calls: calls.map((block) => ({ id: block.id, name: block.name, args: block.input })) };
+      return {
+        done: false,
+        calls: calls.map((block) => ({ id: block.id, name: block.name, args: block.input })),
+        // A search asked for together with a call runs only after the results, and until then
+        // nothing else may follow them.
+        searching: reply.content.some((block) => block.type === 'server_tool_use' &&
+          !reply.content.some((other) => other.tool_use_id === block.id))
+      };
     }
     return {
       done: true,

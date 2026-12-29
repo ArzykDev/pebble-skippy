@@ -23,7 +23,8 @@ const SYSTEM = [
   'The question was spoken and went through speech recognition, so words can be misheard. Work out what was most likely meant and do not comment on it.',
   'Answer in the language of the question. In Czech address the user informally (tykání).',
   'Answer in one or two short sentences of plain text with the most important thing first: no Markdown, no emoji. Be longer only when explicitly asked to.',
-  'When a tool says that the watch shows a result, do not repeat that number; say only what adds to it.',
+  'When a tool says that the watch shows a result, do not repeat it; say only what adds to it.',
+  'When the answer is several things, or mainly one value, and no tool has shown it yet, finish with show_card instead of writing it out. Otherwise just answer in words.',
   'Use the tools for anything that involves time, money or arithmetic. Never say something was done unless the tool reported success.',
   'Tools with __ in the name belong to apps on the phone. Timers, alarms and reminders go to set_timer and set_alarm, unless the user names another app or a task list.',
   'Names of rooms and devices are spoken and inflected: pass the base form. When nothing is found, look up the exact name with read_source and try once more.',
@@ -82,7 +83,9 @@ function plain(text) {
     .replace(/(\*\*|__)(\S(?:.*?\S)?)\1/g, '$2')
     // Single marks only around whole words, so that 2*3*4 and snake_case survive.
     .replace(/(^|[\s("„])([*_])(\S(?:[^*_\n]*\S)?)\2(?=$|[\s).,;:!?"“])/gm, '$1$3')
-    .replace(/[ \t]+$/gm, '')
+    // On the watch a tab makes a line a row of the list.
+    .replace(/\t/g, ' ')
+    .replace(/ +$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -119,6 +122,7 @@ function ask(question, config, send) {
   let confirmId = 0;
   let card = null;
   let acted = false;
+  let searching = false;
   const offered = tools.list();
 
   const say = (message) => send(Object.assign({ SEQ: question.seq }, message));
@@ -171,14 +175,21 @@ function ask(question, config, send) {
   const runCalls = (calls) => calls.reduce((before, call) => before.then((results) => runCall(call).then((result) => {
     if (signal.reason) throw signal.reason;
     let content = result.content;
-    if (result.card) {
+    const isLast = typeof result.final === 'string';
+    const ends = isLast && calls.length === 1 && !searching;
+    if (ends) {
+      card = result.card;
+    } else if (isLast) {
+      // It was filled in without the results that come only now.
+      content = 'Not shown: other results had to come first. Call show_card again, alone.';
+    } else if (result.card) {
       content += card
-        ? ' The watch now shows this instead of the earlier result; if the user asked for that one too, say it in the answer.'
-        : ' The watch already shows this in large type.';
+        ? '\nThe watch now shows this instead of the earlier result. If the user asked for both, finish with show_card or say the other one in the answer.'
+        : '\nThe watch already shows this in large type.';
       card = result.card;
       sayAnswer('', true);
     }
-    return results.concat({ id: call.id, content: content, isError: !!result.isError });
+    return results.concat({ id: call.id, content: content, isError: !!result.isError, final: ends ? result.final : undefined });
   })), Promise.resolve([]));
 
   const round = (conversation, number) =>
@@ -186,8 +197,11 @@ function ask(question, config, send) {
       if (reply.done) return reply;
       if (number === MAX_ROUNDS) throw http.failure(5, 'Too many steps');
       if (!reply.calls.length) return round(conversation, number + 1);
+      searching = !!reply.searching;
       return runCalls(reply.calls).then((results) => {
         config.adapter.addResults(conversation, results);
+        const { final } = results[0];
+        if (final !== undefined) return { done: true, text: final };
         sayThinking();
         return round(conversation, number + 1);
       });
@@ -201,6 +215,9 @@ function ask(question, config, send) {
       const text = plain(reply.text);
       if (!text && !card) throw http.failure(5, 'The model sent an empty answer');
       sayAnswer(text, false);
+      const messages = conversation.messages;
+      // Not every provider takes a question right after the result of a tool.
+      if (messages[messages.length - 1].role !== 'assistant') messages.push({ role: 'assistant', content: text || card.CAPTION || 'OK' });
       if (!reply.unfinished) keepConversation(conversation);
     }).catch((error) => {
       // As an error it would hide what was done, and the watch would offer to do it again.
@@ -209,7 +226,7 @@ function ask(question, config, send) {
       sayAnswer(text, false);
       // "Cancel it" has to find what was done, unless a call is still without its result.
       const messages = conversation.messages;
-      if (messages[messages.length - 1].role === 'assistant') return;
+      if (searching || messages[messages.length - 1].role === 'assistant') return;
       messages.push({ role: 'assistant', content: text });
       keepConversation(conversation);
     }));

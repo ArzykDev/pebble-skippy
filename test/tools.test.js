@@ -159,3 +159,30 @@ test('calculation', async (t) => {
   assert.strictEqual((await run('calculate', { expression: '1 / 0' }, context(phone))).isError, true);
   assert.strictEqual((await run('constructor', {}, context(phone))).isError, true);
 });
+
+test('show_card: a list or a value of the model', async (t) => {
+  const { phone, run } = setup(t);
+  const ctx = context(phone);
+  const show = (args) => run('show_card', args, ctx);
+  assert.deepStrictEqual(await show({ title: 'Světla doma', rows: [{ name: 'Kuchyň\t', value: ' svítí\n' }, { name: 'Obývák', value: 40 }, { name: 'Chodba' }, null, {}], text: 'Dvě.' }), {
+    content: 'Shown.', final: 'Dvě.', card: { CARD: 3, CAPTION: 'Světla doma', ROWS: '\tKuchyň\tsvítí\n\tObývák\t40\n\tChodba\n' }
+  });
+  assert.deepStrictEqual(await show({ title: 'Sněžka', rows: [], value: '1 603', unit: 'm' }), {
+    content: 'Shown.', final: '', card: { CARD: 1, CAPTION: 'Sněžka', VALUE: '1 603', UNIT: 'm' }
+  });
+  assert.deepStrictEqual((await show({ title: 'Zámek', value: ' 44%', unit: '%', text: ' ' })), {
+    content: 'Shown.', final: '', card: { CARD: 1, CAPTION: 'Zámek', VALUE: '44', UNIT: '%' }
+  });
+  const step = 'Vejce rozšlehej s mlékem a solí, postupně přidej mouku a vymíchej dohladka';
+  assert.strictEqual((await show({ title: 'Recept', rows: [{ name: `**${step}** [1]` }], text: '' })).card.ROWS, `\t${step}\n`);
+  const row = async (value, unit) => (await show({ title: 'x', value: value, unit: unit, text: '' })).card.ROWS;
+  assert.strictEqual(await row('Praha, Brno a Ostrava'), '\tPraha, Brno a Ostrava\n', 'too long for large type');
+  assert.strictEqual(await row('1,4', 'milionů obyvatel'), '\t1,4 milionů obyvatel\n');
+  assert.strictEqual(await row('Mocnina 2**10 je 1024'), '\tMocnina 2**10 je 1024\n');
+  const many = (await show({ title: 'Zařízení', rows: Array.from({ length: 30 }, () => ({ name: 'ž'.repeat(50), value: 'zapnuto' })), text: '' })).card.ROWS;
+  assert.ok(Buffer.byteLength(many) <= 1000);
+  assert.strictEqual(many.split('\n').length - 2 + Number(/a další \((\d+)\)\n$/.exec(many)[1]), 30);
+  for (const args of [{ title: 'x', text: 'y' }, { title: 'x', rows: 'a, b', text: '' }]) {
+    assert.ok((await show(args)).isError, JSON.stringify(args));
+  }
+});

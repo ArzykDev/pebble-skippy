@@ -3,6 +3,7 @@ const link = require('./link');
 const settings = require('./settings');
 const calc = require('./calc');
 const calendar = require('./calendar');
+const card = require('./card');
 const dates = require('./dates');
 const plugins = require('./plugins');
 const weather = require('./weather');
@@ -256,7 +257,7 @@ const HANDLERS = {
 
 // What the model can use right now: {name, description, schema, run(args, ctx)}.
 function list() {
-  const own = definitions.map((definition) => Object.assign({ run: HANDLERS[definition.name] }, definition));
+  const own = [card].concat(definitions.map((definition) => Object.assign({ run: HANDLERS[definition.name] }, definition)));
   try {
     return own.concat([weather, calendar].filter((tool) => plugins.provider(tool.source)), plugins.tools());
   } catch (error) {
@@ -269,7 +270,8 @@ function list() {
 // ctx: {lang, signal, status(text, detail, icon), clock(message) -> Promise of a CLOCK_RESULT kind,
 // confirm(question, detail) -> Promise of true, false or null without an answer, acting() before
 // something is done that must not be done twice}.
-// Resolves with {content, isError, card}; card holds fields of an ANSWER message.
+// Resolves with {content, isError, card, final}; card holds fields of an ANSWER message, and final
+// is the text of the answer when the tool ends it.
 // Only rejects when the question was cancelled.
 function run(offered, name, args, ctx) {
   return new Promise((resolve) => {

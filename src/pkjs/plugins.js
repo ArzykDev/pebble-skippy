@@ -65,8 +65,9 @@ function reading(shapes) {
 function pointName(series, index) {
   if (!series.start || !series.stepSec) return String(index + 1);
   const at = series.start + index * series.stepSec;
-  // A day starts at midnight of the place it is about, so its noon falls on the same date here.
-  if (series.stepSec === DAY_S) return dates.localDay(new Date((at + DAY_S / 2) * 1000));
+  // A day starts at midnight of the place it is about. This much later it has the same date in UTC,
+  // from Hawaii to New Zealand.
+  if (series.stepSec === DAY_S) return new Date((at + 13 * 3600) * 1000).toISOString().slice(0, 10);
   return dates.localTime(new Date(at * 1000));
 }
 
@@ -82,7 +83,8 @@ function tables(properties) {
     if (!text) return;
     const values = text === series.timestamp ? text.values.map((value) => value && dates.clockTime(new Date(value * 1000))) : text.values;
     groups[group] = groups[group] || { series: series, columns: {} };
-    groups[group].columns[name] = values;
+    const { unit } = text;
+    groups[group].columns[unit ? `${name} (${unit})` : name] = values;
   });
   return Object.keys(groups).map((key) => {
     const { series, columns } = groups[key];
@@ -105,7 +107,7 @@ function describe(instance) {
 }
 
 function describeAll(instances) {
-  if (!instances.length) return 'There is nothing in it now.';
+  if (!instances.length) return 'There is nothing in it now. Another source may have it.';
   const lines = [];
   let length = 0;
   instances.map(describe).every((line) => {

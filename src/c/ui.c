@@ -46,8 +46,7 @@ static HomeCard s_cards[CLOCK_MAX + 2];
 static int s_card_count, s_first_card;
 static int s_scroll, s_scroll_max;
 static GDrawCommandImage *s_icons[ICON_COUNT];
-static GDrawCommandImage *s_picture;
-static int s_picture_shown;
+static GDrawCommandImage *s_pictures[2][10];  // of the weather, large and small
 
 static ActionBarLayer *s_bar;  // only while it asks for a yes
 static GBitmap *s_check, *s_cross;
@@ -174,6 +173,20 @@ static void prv_when_text(time_t when, char *buf, size_t size) {
   }
 }
 
+// Rows as plain lines: without the number of the picture, and a space for each other tab.
+static void prv_flatten(char *text, bool forecast) {
+  char *to = text;
+  for (const char *from = text; *from; from++) {
+    if (*from != '\t') {
+      *to++ = *from;
+      continue;
+    }
+    if (forecast && from[1] && from[2] == '\t') from += 2;
+    if (to > text && to[-1] != '\n') *to++ = ' ';
+  }
+  *to = '\0';
+}
+
 static void prv_card_texts(const HomeCard *card, char *title, size_t title_size, char *value, size_t value_size, char *sub, size_t sub_size) {
   sub[0] = value[0] = '\0';
   switch (card->kind) {
@@ -191,7 +204,7 @@ static void prv_card_texts(const HomeCard *card, char *title, size_t title_size,
       copy_text(title, s_answer.card.caption[0] ? s_answer.card.caption : S_LAST_ANSWER, title_size);
       if (s_answer.card.card == CARD_VALUE) snprintf(value, value_size, "%s", s_answer.card.value);
       copy_text(sub, s_answer.card.card == CARD_VALUE ? s_answer.card.unit : s_text, sub_size);
-      for (char *tab = sub; (tab = strchr(tab, '\t')); ) *tab = ' ';
+      prv_flatten(sub, s_answer.card.card == CARD_FORECAST);
       return;
   }
   prv_clock_time(card->when, value, value_size);
@@ -211,11 +224,12 @@ static GSize prv_measure(const char *text, GFont font, int width) {
 
 // The number font only has digits and a few signs.
 static GFont prv_number_font(const char *value, int width, bool big) {
-  static const char *const LADDER[] = { FONT_KEY_LECO_42_NUMBERS, FONT_KEY_LECO_32_BOLD_NUMBERS, FONT_KEY_LECO_26_BOLD_NUMBERS_AM_PM };
-  static const char *const WORDS[] = { FONT_KEY_GOTHIC_28_BOLD, FONT_KEY_GOTHIC_24_BOLD, FONT_KEY_GOTHIC_18_BOLD };
+  static const char *const LADDER[] = { FONT_KEY_LECO_42_NUMBERS, FONT_KEY_LECO_32_BOLD_NUMBERS, FONT_KEY_LECO_26_BOLD_NUMBERS_AM_PM,
+                                       PBL_IF_COLOR_ELSE(FONT_KEY_GOTHIC_28_BOLD, FONT_KEY_GOTHIC_24_BOLD), FONT_KEY_GOTHIC_18_BOLD };
+  static const char *const WORDS[] = { FONT_KEY_GOTHIC_28_BOLD, FONT_KEY_GOTHIC_24_BOLD, FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_14_BOLD };
   bool plain = strspn(value, "0123456789:/.,- ") == strlen(value);
   GFont font = NULL;
-  for (int i = big ? 0 : 1; i < 3; i++) {
+  for (int i = big ? 0 : 1; i < (plain ? 5 : 4); i++) {
     font = fonts_get_system_font(plain ? LADDER[i] : WORDS[i]);
     GSize size = graphics_text_layout_get_content_size(value, font, GRect(0, 0, 1000, 60), GTextOverflowModeFill, GTextAlignmentLeft);
     if (size.w <= width) break;
@@ -366,46 +380,114 @@ static bool prv_colour_command(GDrawCommand *command, uint32_t index, void *cont
   return true;
 }
 
-// The weather of the answer, or NULL.
-static GDrawCommandImage *prv_picture(void) {
-  static const uint32_t RESOURCES[] = {
-    0, RESOURCE_ID_WEATHER_SUN, RESOURCE_ID_WEATHER_PARTLY_CLOUDY, RESOURCE_ID_WEATHER_CLOUDY, RESOURCE_ID_WEATHER_LIGHT_RAIN,
-    RESOURCE_ID_WEATHER_HEAVY_RAIN, RESOURCE_ID_WEATHER_LIGHT_SNOW, RESOURCE_ID_WEATHER_HEAVY_SNOW, RESOURCE_ID_WEATHER_RAIN_AND_SNOW,
-    RESOURCE_ID_WEATHER_UNKNOWN,
-  };
-  int picture = s_answer.card.picture < ARRAY_LENGTH(RESOURCES) ? s_answer.card.picture : 0;
-  if (picture != s_picture_shown) {
-    if (s_picture) gdraw_command_image_destroy(s_picture);
-    s_picture = picture ? gdraw_command_image_create_with_resource(RESOURCES[picture]) : NULL;
-    s_picture_shown = picture;
-  }
+// A picture of the weather, or NULL.
+static GDrawCommandImage *prv_picture(int weather, bool small) {
+#define PICTURES(size) { 0, RESOURCE_ID_WEATHER##size##_SUN, RESOURCE_ID_WEATHER##size##_PARTLY_CLOUDY, \
+    RESOURCE_ID_WEATHER##size##_CLOUDY, RESOURCE_ID_WEATHER##size##_LIGHT_RAIN, RESOURCE_ID_WEATHER##size##_HEAVY_RAIN, \
+    RESOURCE_ID_WEATHER##size##_LIGHT_SNOW, RESOURCE_ID_WEATHER##size##_HEAVY_SNOW, RESOURCE_ID_WEATHER##size##_RAIN_AND_SNOW, \
+    RESOURCE_ID_WEATHER##size##_UNKNOWN }
+#ifdef PBL_COLOR
+  static const uint32_t RESOURCES[2][10] = { PICTURES(), PICTURES(_SMALL) };
+#else  // all are small already
+  static const uint32_t RESOURCES[2][10] = { PICTURES(), PICTURES() };
+#endif
+  if (weather <= 0 || weather >= (int)ARRAY_LENGTH(RESOURCES[0])) return NULL;
+  GDrawCommandImage **picture = &s_pictures[small][weather];
+  if (!*picture) *picture = gdraw_command_image_create_with_resource(RESOURCES[small][weather]);
   // Each time, because the theme can change.
-  if (s_picture) gdraw_command_list_iterate(gdraw_command_image_get_command_list(s_picture), prv_colour_command, NULL);
-  return s_picture;
+  if (*picture) gdraw_command_list_iterate(gdraw_command_image_get_command_list(*picture), prv_colour_command, NULL);
+  return *picture;
 }
 
-// The lines "time<TAB>title" at the start of the text. Returns what follows them.
+// The lines "left<TAB>name" or "left<TAB>name<TAB>value" at the start of the text. Returns what follows them.
 static const char *prv_draw_rows(GContext *ctx, const Layout *l, int *y, int width) {
-  char *row = s_text, *end, *title;
+  char *row = s_text, *end, *name;
   int column = 0;
   for (int draw = 0; draw < 2; draw++) {
-    for (row = s_text; (end = strchr(row, '\n')) && (title = strchr(row, '\t')) && title < end; row = end + 1) {
-      *title = *end = '\0';
+    for (row = s_text; (end = strchr(row, '\n')) && (name = strchr(row, '\t')) && name < end; row = end + 1) {
+      *name = *end = '\0';
+      char *value = strchr(name + 1, '\t');
+      if (value) *value = '\0';
       if (!draw) {
         int w = prv_measure(row, l->small_bold, width / 2).w;
         if (w > column) column = w;
       } else {
-        int x = l->inset + column + (l->big ? 8 : 5), room = l->inset + width - x, line = l->big ? 18 : 14;
-        int h = prv_measure(title + 1, l->small, room).h > line + 4 ? 2 * line : line;
-        prv_text(ctx, row, l->small_bold, GRect(l->inset, *y, column + 2, line + 4), g_theme.fg, GTextAlignmentLeft);
-        prv_text(ctx, title + 1, l->small, GRect(x, *y, room, h + 4), g_theme.fg, GTextAlignmentLeft);
+        int x = l->inset + (column ? column + (l->big ? 8 : 5) : 0), room = l->inset + width - x, line = l->big ? 18 : 14;
+        if (row[0]) prv_text(ctx, row, l->small_bold, GRect(l->inset, *y, column + 2, line + 4), g_theme.fg, GTextAlignmentLeft);
+        if (value) {
+          // As wide as the name leaves it, but at least half.
+          int gap = l->big ? 8 : 5, w = prv_measure(value + 1, l->small_bold, 1000).w;
+          int most = room - gap - prv_measure(name + 1, l->small, 1000).w;
+          if (most < room / 2) most = room / 2;
+          if (w > most) w = most;
+          prv_text(ctx, value + 1, l->small_bold, GRect(x + room - w - 2, *y, w + 2, line + 4), g_theme.fg, GTextAlignmentRight);
+          room -= w + gap;
+        }
+        int lines = (prv_measure(name + 1, l->small, room).h + line / 2) / line;
+        // Only the steps of the model may be long.
+        if (lines > 2 && (column || value)) lines = 2;
+        int h = lines > 1 ? lines * line : line;
+        prv_text(ctx, name + 1, l->small, GRect(x, *y, room, h + 4), g_theme.fg, GTextAlignmentLeft);
         *y += h + (l->big ? 5 : 3);
       }
-      *title = '\t';
+      *name = '\t';
       *end = '\n';
+      if (value) *value = '\t';
     }
   }
   return row;
+}
+
+// The lines "day<TAB>picture<TAB>high/low" at the start of the text, side by side when there is
+// room: up to three with large pictures, five with small ones. The low is left out for hours.
+// Returns what follows them.
+static const char *prv_draw_forecast(GContext *ctx, const Layout *l, int *y, int width) {
+  int count = 0, line = l->big ? 18 : 14;
+  const char *row = s_text, *end;
+  for (; (end = strchr(row, '\n')) && memchr(row, '\t', end - row); row = end + 1) count++;
+  const char *rest = row;
+  bool columns = count <= 5, small = count > 3, roomy = l->big && !small;
+  int cell = columns && count ? width / count : 0, height = 0;
+  row = s_text;
+  for (int i = 0; i < count; i++, row = strchr(row, '\n') + 1) {
+    static char name[24], high[8], low[8];
+    const char *tab = strchr(row, '\t'), *degrees = strchr(tab + 1, '\t');
+    if (!degrees || degrees > strchr(row, '\n')) continue;
+    size_t length = strcspn(row, "\t"), high_length = strcspn(degrees + 1, "/\n");
+    snprintf(name, sizeof(name), "%.*s", (int)length, row);
+    snprintf(high, sizeof(high), "%.*s", (int)high_length, degrees + 1);
+    const char *slash = degrees + 1 + high_length;
+    snprintf(low, sizeof(low), "%.*s", *slash == '/' ? (int)strcspn(slash + 1, "\n") : 0, slash + 1);
+    GDrawCommandImage *picture = prv_picture(atoi(tab + 1), small);
+    GSize pic = picture ? gdraw_command_image_get_bounds_size(picture) : GSizeZero;
+    if (columns) {
+      int x = l->inset + i * cell, at = *y;
+      prv_text(ctx, name, l->small_bold, GRect(x - 4, at, cell + 8, line + 4), g_theme.fg, GTextAlignmentCenter);
+      // The large pictures bring a margin of their own.
+      at += line + (roomy ? 3 : 5);
+      if (picture) gdraw_command_image_draw(ctx, picture, GPoint(x + (cell - pic.w) / 2, at));
+      at += pic.h - (roomy ? 4 : 0);
+      prv_text(ctx, high, small ? l->small_bold : l->body_bold, GRect(x, at, cell, 30), g_theme.fg, GTextAlignmentCenter);
+      at += roomy ? 23 : small ? line + 1 : 19;
+      if (low[0]) {
+        prv_text(ctx, low, l->small, GRect(x, at, cell, line + 4), g_theme.muted, GTextAlignmentCenter);
+        at += line;
+      }
+      if (at - *y > height) height = at - *y;
+    } else {
+      int tall = l->big ? 31 : 28, side = l->big ? 42 : 30, right = l->inset + width;
+      prv_text(ctx, name, l->small_bold, GRect(l->inset, *y + (tall - line) / 2 - 3, width / 2, line + 4), g_theme.fg, GTextAlignmentLeft);
+      if (picture) gdraw_command_image_draw(ctx, picture, GPoint(l->inset + (width - pic.w) * 2 / 5, *y + (tall - pic.h) / 2));
+      if (low[0]) {
+        prv_text(ctx, low, l->small, GRect(right - side, *y + (tall - line) / 2 - 3, side, line + 4), g_theme.muted, GTextAlignmentRight);
+        right -= side;
+      }
+      prv_text(ctx, high, l->body_bold, GRect(right - 60, *y + (l->big ? -1 : 1), 60, 30), g_theme.fg, GTextAlignmentRight);
+      *y += tall;
+    }
+  }
+  *y += height + (l->big ? 3 : 4);
+  return rest;
 }
 
 static void prv_draw_answer(GContext *ctx, const Layout *l) {
@@ -417,16 +499,16 @@ static void prv_draw_answer(GContext *ctx, const Layout *l) {
   // The top of a round screen is too narrow for a full line.
   if (card->card == CARD_NONE) y += PBL_IF_ROUND_ELSE(18, 0);
   const char *text = s_text;
-  if (card->card == CARD_LIST) {
+  if (card->card == CARD_LIST || card->card == CARD_FORECAST) {
     prv_text(ctx, card->caption, l->body_bold, GRect(l->inset, y - 2, width, l->big ? 28 : 22), g_theme.fg, align);
     y += l->big ? 30 : 22;
-    text = prv_draw_rows(ctx, l, &y, width);
+    text = (card->card == CARD_LIST ? prv_draw_rows : prv_draw_forecast)(ctx, l, &y, width);
   } else if (card->card != CARD_NONE) {
     char value[24];
     if (card->card == CARD_COUNTDOWN) prv_countdown(card->when, value, sizeof(value));
     else snprintf(value, sizeof(value), "%s", card->value);
     int line = l->big ? 24 : 18;
-    GDrawCommandImage *picture = card->card == CARD_VALUE ? prv_picture() : NULL;
+    GDrawCommandImage *picture = card->card == CARD_VALUE ? prv_picture(card->picture, false) : NULL;
     GSize pic = picture ? gdraw_command_image_get_bounds_size(picture) : GSizeZero;
     int beside = pic.w ? pic.w + 6 : 0, caption_w = width - PBL_IF_ROUND_ELSE(0, beside);
     if (card->caption[0]) {
@@ -438,6 +520,14 @@ static void prv_draw_answer(GContext *ctx, const Layout *l) {
     int gap = unit.w ? 7 : 0;
     GFont font = prv_number_font(value, width - beside - unit.w - gap, l->big);
     GSize size = graphics_text_layout_get_content_size(value, font, GRect(0, 0, width, 60), GTextOverflowModeFill, GTextAlignmentLeft);
+    GFont unit_font = l->title;
+    int left = width - beside - size.w - gap;
+    // It must not look larger than the number either.
+    if (unit.w > left || size.h + 5 < unit.h) {
+      unit_font = l->small_bold;
+      unit = graphics_text_layout_get_content_size(card->unit, unit_font, GRect(0, 0, 1000, 40), GTextOverflowModeFill, GTextAlignmentLeft);
+      if (unit.w > left) unit.w = left > 0 ? left : 0;
+    }
     int x = l->inset + PBL_IF_ROUND_ELSE((width - beside - size.w - gap - unit.w) / 2 + beside, 0);
     if (picture) {
       GPoint at = PBL_IF_ROUND_ELSE(GPoint(x - beside, y + (size.h + 6 - pic.h) / 2),
@@ -446,7 +536,7 @@ static void prv_draw_answer(GContext *ctx, const Layout *l) {
     }
     prv_text(ctx, value, font, GRect(x, y, size.w + 4, size.h + 8), g_theme.fg, GTextAlignmentLeft);
     // Sits the unit on the number's baseline.
-    if (unit.w) prv_text(ctx, card->unit, l->title, GRect(x + size.w + gap, y + size.h - unit.h + (l->big ? 1 : 0), unit.w + 4, unit.h + 8), g_theme.fg, GTextAlignmentLeft);
+    if (unit.w) prv_text(ctx, card->unit, unit_font, GRect(x + size.w + gap, y + size.h - unit.h + (l->big ? 1 : 0), unit.w + 4, unit.h + 8), g_theme.fg, GTextAlignmentLeft);
     y += size.h + (l->big ? 11 : 7);
     graphics_context_set_fill_color(ctx, g_theme.accent);
     int rule = PBL_IF_ROUND_ELSE(width / 3, width);
@@ -657,14 +747,15 @@ static void prv_on_status(bool acting, MsgIcon icon, const char *text, const cha
 static void prv_on_answer(const Card *card, const char *text) {
   prv_end_confirm();
   bool first = s_view != VIEW_ANSWER;
+  // What was scrolled to stays only when the text goes on under the same card.
+  if (first || card->card != s_answer.card.card || strcmp(card->caption, s_answer.card.caption) ||
+      strncmp(text, s_text, strlen(s_text))) s_scroll = 0;
   s_answer.card = *card;
   // A timer that has rung by now would hide the text behind home.
   if (!card->more && text[0] && card->card == CARD_COUNTDOWN && card->when <= time(NULL)) s_answer.card.card = CARD_NONE;
   s_answer.at = time(NULL);
   memset(s_text, 0, sizeof(s_text));
   copy_text(s_text, text, sizeof(s_text));
-  // The last message repeats the card, so what was scrolled to stays.
-  if (first || card->more) s_scroll = 0;
   if (first) {
     vibes_short_pulse();
     light_enable_interaction();
@@ -876,7 +967,10 @@ static void prv_unload(Window *window) {
   if (s_dictation) dictation_session_destroy(s_dictation);
   prv_show_bar(false);
   layer_destroy(s_canvas);
-  if (s_picture) gdraw_command_image_destroy(s_picture);
+  for (int i = 0; i < 2 * (int)ARRAY_LENGTH(s_pictures[0]); i++) {
+    GDrawCommandImage *picture = s_pictures[i % 2][i / 2];
+    if (picture) gdraw_command_image_destroy(picture);
+  }
   for (int i = 0; i < ICON_COUNT; i++) {
     if (s_icons[i]) gdraw_command_image_destroy(s_icons[i]);
   }

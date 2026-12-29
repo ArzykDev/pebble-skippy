@@ -3,7 +3,7 @@
 #include <pebble.h>
 
 typedef enum { ICON_NONE, ICON_MONEY, ICON_CALC, ICON_CLOCK, ICON_SEARCH, ICON_CALENDAR, ICON_WEATHER, ICON_HOME, ICON_COUNT } MsgIcon;
-typedef enum { CARD_NONE, CARD_VALUE, CARD_COUNTDOWN, CARD_LIST } CardKind;
+typedef enum { CARD_NONE, CARD_VALUE, CARD_COUNTDOWN, CARD_LIST, CARD_FORECAST } CardKind;
 typedef enum {
   ERR_NO_PHONE = 0,  // found out by the watch itself, never sent
   ERR_NO_KEY, ERR_INTERNET, ERR_KEY, ERR_CREDIT, ERR_PROVIDER, ERR_SLOW, ERR_REFUSED, ERR_ALLOW,

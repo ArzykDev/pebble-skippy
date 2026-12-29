@@ -80,7 +80,7 @@ test('the description of read_source stays under what OpenAI accepts', (t) => {
 
 test('a broken plugin does not take the own tools down', (t) => {
   const { list, phone } = setup(t, { plugins: [{ uuid: 'x', name: 'Bad', actions: [null] }] });
-  assert.strictEqual(list().length, 5);
+  assert.strictEqual(list().length, 6);
   assert.match(phone.logs[0], /Plugins not available/);
 });
 
@@ -191,13 +191,76 @@ test('weather: a card for now and for a later day', async (t) => {
   const now = await run('get_weather', {});
   assert.deepStrictEqual(now.card, { CARD: 1, ICON: 6, CAPTION: 'Praha', VALUE: '-1', UNIT: '°C' });
   assert.match(now.content, /hourly_condition:\n2026-12-29T14:00: h14\n/, 'hours that are over are left out');
-  assert.match(now.content, /daily_high, daily_low:\n2026-12-29: 1, -4\n2026-12-30: 3, -6\n2026-12-31: \?, 0\n.*not in the place's own/);
+  assert.match(now.content, /daily_high \(°C\), daily_low \(°C\):\n2026-12-29: 1, -4\n2026-12-30: 3, -6\n2026-12-31: \?, 0\nThe card has/);
   const later = await run('get_weather', { place: 'praha', day: '2026-12-30' });
   assert.deepStrictEqual(later.card, { CARD: 1, ICON: 3, CAPTION: 'Praha, zítra', VALUE: '3/-6', UNIT: '°C' });
   const missing = await run('get_weather', { day: '2027-01-20' });
   assert.ok(!missing.card && /no forecast for that day/.test(missing.content));
   assert.match((await run('get_weather', { place: 'London' })).content, /only for: Praha, Brno/);
   assert.match((await run('get_weather', { day: 'zítra' })).content, /day must be/);
+});
+
+test('weather: several days and a part of a day', async (t) => {
+  const start = seconds(2026, 11, 29);
+  const series = (stepSec, shape, values) => ({ series: { start, stepSec, [shape]: { values, unit: '°C' } } });
+  const place = {
+    instanceId: 'p',
+    properties: {
+      name: short('Praha'),
+      temperature: { numericValue: { value: -1.4, unit: '°C' } },
+      daily_high: series(86400, 'numericValue', [1, 3, 4.6, null, 5]),
+      daily_low: series(86400, 'numericValue', [-4, -6, 0, 0, 2]),
+      daily_condition_code: series(86400, 'longText', ['sun', 'cloudy', 'new_code', 'sun', 'heavy_rain']),
+      hourly_temperature: series(3600, 'numericValue', Array.from({ length: 48 }, (_, hour) => hour)),
+      hourly_condition_code: series(3600, 'longText', Array.from({ length: 48 }, (_, hour) => (hour < 24 ? 'sun' : hour === 44 ? 'heavy_snow' : 'light_snow')))
+    }
+  };
+  const { run } = setup(t, { plugins: [WEATHER], sources: { 'weather/location': [place] } });
+  const card = async (args) => (await run('get_weather', args)).card;
+  assert.deepStrictEqual(await card({ day: '2026-12-30', last_day: '2026-12-31' }),
+    { CARD: 4, CAPTION: 'Praha', ROWS: 'Středa\t3\t3°/-6°\nČtvrtek\t9\t5°/0°\n' });
+  assert.strictEqual((await card({ last_day: '2027-01-05' })).ROWS, 'Dnes\t1\t1°/-4°\nSt\t3\t3°/-6°\nČt\t9\t5°/0°\nSo\t5\t5°/2°\n', 'a day without a forecast is left out');
+  assert.strictEqual((await card({ day: '2027-01-02', last_day: '2027-01-03' })).VALUE, '5/2', 'one day left of two');
+  assert.strictEqual(await card({ day: '2027-01-20', last_day: '2027-01-21' }), undefined);
+
+  assert.deepStrictEqual(await card({ from_hour: 12, to_hour: 15 }), { CARD: 4, CAPTION: 'Praha', ROWS: '14:00\t1\t14°\n15:00\t1\t15°\n' });
+  assert.deepStrictEqual(await card({ day: '2026-12-30', from_hour: 17 }),
+    { CARD: 4, CAPTION: 'Praha, zítra', ROWS: '17 h\t6\t41°\n19 h\t7\t43°\n21 h\t6\t45°\n23 h\t6\t47°\n' }, 'heavy snow at 20:00 is not skipped');
+  assert.strictEqual((await card({ from_hour: 22, to_hour: 1 })).ROWS, '22 h\t1\t22°\n23 h\t1\t23°\n0 h\t6\t24°\n1 h\t6\t25°\n');
+  assert.strictEqual((await card({ from_hour: 6, to_hour: 9 })).VALUE, '-1', 'over already, so the weather now');
+  assert.strictEqual((await card({ to_hour: 15 })).ROWS, '14:00\t1\t14°\n15:00\t1\t15°\n');
+  assert.match((await run('get_weather', { from_hour: 24 })).content, /from_hour must be/);
+  // The model has to know what of all this is on the watch.
+  const told = async (args) => (await run('get_weather', args)).content.split('\n').pop();
+  assert.strictEqual(await told({ day: '2026-12-30', from_hour: 17 }), 'The card has only: 17 h, 19 h, 21 h, 23 h. A picture stands for the worst weather until the next one.');
+  assert.strictEqual(await told({ day: '2026-12-31', from_hour: 17 }), 'The card has only the picture, high and low of the whole day.');
+  assert.strictEqual(await told({}), 'The card has only the picture and temperature of now.');
+  assert.match((await run('get_weather', { day: '2026-12-31', last_day: '2026-12-30' })).content, /last_day must not/);
+  assert.match((await run('get_weather', { last_day: 'neděle' })).content, /last_day must be a date/);
+});
+
+test('weather: a place far away has its own days and hours', async (t) => {
+  const { run } = setup(t, { plugins: [WEATHER], sources: { 'weather/location': (subscription) => subscription.onData({ instances: [place] }) } });
+  let place;
+  for (const offset of [780, 540, 60, -300, -600]) {
+    const start = Date.UTC(2026, 11, 28) / 1000 - offset * 60;
+    const series = (stepSec, values) => ({ series: { start, stepSec, numericValue: { values, unit: '°C' } } });
+    place = { instanceId: 'p', properties: {
+      name: short('Jinde'), utc_offset: { numericValue: { value: offset } },
+      daily_high: series(86400, [28, 29, 30, 31]), daily_low: series(86400, [28, 29, 30, 31]),
+      hourly_temperature: series(3600, Array.from({ length: 96 }, (_, hour) => 28 + Math.floor(hour / 24) + (hour % 24) / 100))
+    } };
+    const day = await run('get_weather', { day: '2026-12-31' });
+    assert.strictEqual(day.card.VALUE, '31/31', `offset ${offset}`);
+    assert.match(day.content, /\n2026-12-31: 31, 31\n/);
+    const evening = await run('get_weather', { day: '2026-12-31', from_hour: 0, to_hour: 1 });
+    assert.strictEqual(evening.card.ROWS, '0:00\t9\t31°\n1:00\t9\t31°\n', `offset ${offset}`);
+  }
+  // On the phone it is the 29th, there still the 28th.
+  t.mock.timers.setTime(Date.UTC(2026, 11, 29, 9));
+  const now = await run('get_weather', { from_hour: 23 });
+  assert.strictEqual(now.card.ROWS, '23:00\t9\t28°\n');
+  assert.match(now.content, /not in the place's own/);
 });
 
 test('calendar: one day as a list, all-day events on their own day', async (t) => {

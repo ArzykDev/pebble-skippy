@@ -1,7 +1,7 @@
 {
   "name": "skippy",
   "author": "Arzyk",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "MIT",
   "keywords": [
     "pebble-app"
@@ -257,6 +257,60 @@
           "type": "raw",
           "name": "WEATHER_UNKNOWN",
           "file": "images/weather/unknown.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SMALL_SUN",
+          "file": "images/weather/small/sun.pdc",
+          "targetPlatforms": ["emery", "gabbro"]
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SMALL_PARTLY_CLOUDY",
+          "file": "images/weather/small/partly_cloudy.pdc",
+          "targetPlatforms": ["emery", "gabbro"]
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SMALL_CLOUDY",
+          "file": "images/weather/small/cloudy.pdc",
+          "targetPlatforms": ["emery", "gabbro"]
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SMALL_LIGHT_RAIN",
+          "file": "images/weather/small/light_rain.pdc",
+          "targetPlatforms": ["emery", "gabbro"]
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SMALL_HEAVY_RAIN",
+          "file": "images/weather/small/heavy_rain.pdc",
+          "targetPlatforms": ["emery", "gabbro"]
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SMALL_LIGHT_SNOW",
+          "file": "images/weather/small/light_snow.pdc",
+          "targetPlatforms": ["emery", "gabbro"]
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SMALL_HEAVY_SNOW",
+          "file": "images/weather/small/heavy_snow.pdc",
+          "targetPlatforms": ["emery", "gabbro"]
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SMALL_RAIN_AND_SNOW",
+          "file": "images/weather/small/rain_and_snow.pdc",
+          "targetPlatforms": ["emery", "gabbro"]
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SMALL_UNKNOWN",
+          "file": "images/weather/small/unknown.pdc",
+          "targetPlatforms": ["emery", "gabbro"]
         }
       ]
     }

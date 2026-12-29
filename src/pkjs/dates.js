@@ -6,6 +6,8 @@ const TEXTS = {
   cs: { tomorrow: 'zítra', days: ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'] }
 };
 
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
 const pad = (number) => (number < 10 ? `0${number}` : String(number));
 
 const localDay = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -15,6 +17,9 @@ const localTime = (date) => `${localDay(date)}T${pad(date.getHours())}:${pad(dat
 const clockTime = (date) => `${date.getHours()}:${pad(date.getMinutes())}`;
 
 const weekday = (date, lang) => TEXTS[lang].days[date.getDay()];
+
+// "st" or "Wed".
+const shortDay = (date, lang) => weekday(date, lang).slice(0, lang === 'cs' ? 2 : 3);
 
 // Empty for today.
 function dayName(date, lang) {
@@ -28,12 +33,12 @@ function dayName(date, lang) {
 }
 
 // The day in a tool's `day` argument, at noon; null when it was left out.
-function parseDay(text) {
+function parseDay(text, name) {
   if (text === undefined || text === null || text === '') return null;
   const match = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
   const date = match && new Date(Number(match[1]), match[2] - 1, Number(match[3]), 12);
-  if (!date || localDay(date) !== text) throw new Error('day must be a date like 2026-01-31.');
+  if (!date || localDay(date) !== text) throw new Error(`${name || 'day'} must be a date like 2026-01-31.`);
   return date;
 }
 
-module.exports = { pad, localDay, localTime, clockTime, weekday, dayName, parseDay };
+module.exports = { capital, pad, localDay, localTime, clockTime, weekday, shortDay, dayName, parseDay };

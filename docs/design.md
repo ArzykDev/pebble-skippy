@@ -25,6 +25,10 @@ There is no server of ours.
 - **Plugins:** every action of every installed plugin is a tool, and one tool
   reads their sources. Nothing is written for a particular plugin except the
   weather and calendar cards.
+- **Cards** come from tools: weather, calendar, clock, currency and calculation
+  bring their own. For everything else the model has `show_card`, a list or one
+  large value. That call carries the text as well and ends the answer, so a card
+  costs no extra round to the provider.
 - **Risky actions** wait for a button on the watch: those the plugin marks with
   `requiresConfirmation` and those with a verb like unlock, delete, send or pay
   in the name. The watch shows the arguments as they will be sent, the short ones
@@ -39,7 +43,8 @@ There is no server of ours.
 1. **0.1** dictation, model providers, timers/alarms/reminders, currency and
    calculation widgets, web search where the provider has it, settings page.
 2. **0.2** Pebble plugins as tools (Home Assistant, Todoist, calendar, weather),
-   calendar and weather cards, confirmation screen.
+   calendar and weather cards, confirmation screen. **0.2.1** forecast for several
+   days or hours, cards the model fills in itself.
 3. **0.3** own MCP servers, also for reading and finishing Todoist tasks, which
    the plugin cannot do.
 4. **0.4** own listening screen that reacts to the voice.
@@ -80,7 +85,7 @@ Phone to watch:
 |---|---|---|
 | 10 | SETTINGS | `ORB` 0 stone, 1 bars, 2 sphere; `ACCENT` 0xRRGGBB; `DARK` 0/1; `LANG` 0 English, 1 Czech; `READY` 1 when the chosen provider can be asked (key or own address, and a model) |
 | 11 | STATUS | `SEQ`, `KIND` 1 thinking, 2 acting; `ICON` 0 none, 1 money, 2 calculation, 3 clock, 4 search, 5 calendar, 6 weather, 7 home; `TEXT` what (max 40 bytes), `DETAIL` where (max 40 bytes) |
-| 12 | ANSWER | `SEQ`, `MORE` 1 when the text is still being written; `TEXT` (max 1000 bytes, may be empty with `MORE` or a card), `CARD` 0 none, 1 value, 2 countdown, 3 list; `CAPTION` (max 40 bytes), `VALUE` (max 20 bytes), `UNIT` (max 16 bytes), `ICON` weather beside the value, `WHEN` unix seconds for a countdown |
+| 12 | ANSWER | `SEQ`, `MORE` 1 when the text is still being written; `TEXT` (max 1000 bytes, may be empty with `MORE` or a card), `CARD` 0 none, 1 value, 2 countdown, 3 list, 4 forecast; `CAPTION` (max 40 bytes), `VALUE` (max 20 bytes), `UNIT` (max 16 bytes), `ICON` weather beside the value, `WHEN` unix seconds for a countdown |
 | 13 | ERROR | `SEQ`, `KIND` 1 no key set, 2 no internet, 3 key refused, 4 out of credit or rate limited, 5 provider error, 6 took too long, 7 the model refused, 8 allow the connection on the phone; `TEXT` optional detail (max 100 bytes) |
 | 14 | CLOCK_ADD | `SEQ`, `KIND` 1/2/3, `WHEN` unix seconds, `DURATION` seconds (timers), `TEXT` label (max 45 bytes) |
 | 15 | CLOCK_REMOVE | `SEQ`, `ID` item id, or 0 for all of `KIND` (0 = every kind) |
@@ -93,7 +98,12 @@ Phone to watch:
   phone sends one at a time and waits for it (5 s).
 - ANSWER comes with `MORE` for each card, as soon as a tool produced it, and
   once more with the finished text and the last card.
-- The rows of a list are the first lines of `TEXT`: `time<TAB>title`.
+- The rows of a list are the first lines of `TEXT`: `left<TAB>name`, or
+  `left<TAB>name<TAB>value` with the value at the right edge; `left` is a time or
+  empty.
+- The rows of a forecast likewise: `day or hour<TAB>picture<TAB>high/low`, for hours
+  without `/low`. The picture has the numbers of `ICON`. Up to five stand side by
+  side, more than three with small pictures; a longer forecast is a list.
 - `ICON` in ANSWER: 1 sun, 2 partly cloudy, 3 cloudy, 4 light rain, 5 heavy rain,
   6 light snow, 7 heavy snow, 8 rain and snow, 9 unknown.
 - The phone waits 30 s for CONFIRM_RESULT, then tells the model there was no
@@ -119,6 +129,7 @@ src/pkjs/anthropic.js  adapter: Anthropic Messages API
 src/pkjs/openai.js     adapter: Chat Completions (OpenRouter, Gemini, OpenAI, custom)
 src/pkjs/tools.js      own tools, and all tools on offer for a question
 src/pkjs/plugins.js    actions and sources of installed plugins as tools, permissions
+src/pkjs/card.js       show_card, the model's own list or value
 src/pkjs/weather.js    weather tool and card, from the plugin that serves it
 src/pkjs/calendar.js   calendar tool and card, likewise
 src/pkjs/dates.js      day and time formats

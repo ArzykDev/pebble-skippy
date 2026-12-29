@@ -78,6 +78,56 @@ test('Claude: parallel calls are answered in one user message, a repeated one wi
   assert.match(messages[2].content[2].content, /same call/);
 });
 
+test('show_card is the last word: one request, one message, and the conversation goes on', async () => {
+  const args = { title: 'Světla', rows: [{ name: 'Kuchyň', value: 'svítí' }], text: '**Jedno** svítí.' };
+  const phone = bootClaude(script(claude('tool_use', [thinking, use('a', 'show_card', args)]), claude('end_turn', [text('V kuchyni.')])));
+  const sent = await phone.ask('která světla svítí');
+  assert.deepStrictEqual(ops(sent), [11, 12]);
+  assert.deepStrictEqual([sent[1].MORE, sent[1].CARD, sent[1].CAPTION, sent[1].TEXT], [0, 3, 'Světla', '\tKuchyň\tsvítí\nJedno svítí.']);
+  await phone.ask('kde?');
+  assert.strictEqual(phone.requests.length, 2);
+  assert.deepStrictEqual(phone.requests[1].body.messages.map((message) => message.role), ['user', 'assistant', 'user', 'assistant', 'user']);
+  assert.strictEqual(phone.requests[1].body.messages[3].content, 'Jedno svítí.');
+
+  const call = { id: 'c1', type: 'function', function: { name: 'show_card', arguments: JSON.stringify({ title: 'Sněžka', value: '1 603', unit: 'm', text: '' }) } };
+  const other = bootOpenRouter(script(chat({ content: null, tool_calls: [call] }), chat({ content: 'Tisíc šest set.' })));
+  assert.deepStrictEqual(ops(await other.ask('jak vysoká je sněžka')), [11, 12]);
+  await other.ask('cože?');
+  assert.deepStrictEqual(other.requests[1].body.messages.slice(1).map((message) => message.role), ['user', 'assistant', 'tool', 'assistant', 'user']);
+  assert.strictEqual(other.requests[1].body.messages[4].content, 'Sněžka', 'an empty message would be refused');
+});
+
+test('show_card next to a search that has not run yet does not end the answer', async () => {
+  const search = { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } };
+  const show = use('a', 'show_card', { title: 'Sparta', value: '2:1', text: 'Vyhrála.' });
+  const phone = bootClaude(script(claude('tool_use', [search, show]), claude('end_turn', [{ type: 'web_search_tool_result', tool_use_id: 's1', content: [] }, text('Vyhrála Sparta.')])));
+  assert.strictEqual(last(await phone.ask('jak hrála sparta')).TEXT, 'Vyhrála Sparta.');
+  assert.strictEqual(phone.requests.length, 2);
+  assert.match(phone.requests[1].body.messages[2].content[0].content, /^Not shown/);
+  // When it ran already, the card is the last word.
+  const ran = bootClaude(script(claude('tool_use', [search, { type: 'web_search_tool_result', tool_use_id: 's1', content: [] }, show])));
+  await ran.ask('jak hrála sparta');
+  assert.strictEqual(ran.requests.length, 1);
+});
+
+test('show_card next to another call is not shown, it cannot know the result', async () => {
+  const phone = bootClaude(script(
+    claude('tool_use', [use('a', 'calculate', { expression: '1+1' }), use('b', 'show_card', { title: 'Součet', value: '2', text: 'Dva.' })]),
+    claude('end_turn', [text('Hotovo.')])
+  ));
+  const sent = await phone.ask('kolik je 1+1');
+  assert.deepStrictEqual(sent.filter((message) => message.OP === 12).map((message) => [message.MORE, message.CAPTION, message.TEXT]),
+    [[1, '1+1', ''], [0, '1+1', 'Hotovo.']]);
+});
+
+test('an empty answer under a card leaves a conversation that can go on', async () => {
+  const call = { id: 'c1', type: 'function', function: { name: 'calculate', arguments: '{"expression":"1+1"}' } };
+  const phone = bootOpenRouter(script(chat({ content: null, tool_calls: [call] }), chat({ content: '' }), chat({ content: 'Tři.' })));
+  assert.strictEqual(last(await phone.ask('kolik je 1+1')).VALUE, '2');
+  await phone.ask('a plus jedna');
+  assert.deepStrictEqual(phone.requests[2].body.messages.slice(1).map((message) => message.role), ['user', 'assistant', 'tool', 'assistant', 'user']);
+});
+
 test('Claude: pause_turn is sent back as it is, the container stays for the follow-up', async () => {
   const search = [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } }];
   const phone = bootClaude(script(
