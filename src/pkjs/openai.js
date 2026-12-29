@@ -28,10 +28,11 @@ function parseCall(call) {
 function turn(config, conversation, tools, signal) {
   const provider = config.provider;
   const search = config.search && !conversation.searchOff;
-  const definitions = tools.map((tool) => ({
-    type: 'function',
-    function: { name: tool.name, description: tool.description, parameters: tool.schema }
-  }));
+  const definitions = tools.map((tool) => {
+    // Gemini refuses the whole question over an object without properties.
+    const none = provider.id === 'gemini' && !Object.keys(tool.schema.properties).length;
+    return { type: 'function', function: { name: tool.name, description: tool.description, parameters: none ? undefined : tool.schema } };
+  });
   if (search) definitions.push(SEARCH);
   const system = conversation.system ? [{ role: 'system', content: conversation.system }] : [];
   const body = {

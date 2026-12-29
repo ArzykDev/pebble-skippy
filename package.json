@@ -1,7 +1,7 @@
 {
   "name": "skippy",
   "author": "Arzyk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "keywords": [
     "pebble-app"
@@ -86,12 +86,60 @@
       },
       {
         "name": "ReadWatchSettings",
-        "reason": "To match your watch's accent colour and dark mode",
+        "reason": "To match your watch's colours and answer about its settings",
         "required": false
       },
       {
         "name": "Timeline",
         "reason": "To show your reminders and alarms in the timeline",
+        "required": false
+      },
+      {
+        "name": "Location",
+        "reason": "To tell you the weather where you are",
+        "required": false
+      },
+      {
+        "name": "Calendar",
+        "reason": "To answer what is on your calendar",
+        "required": false
+      },
+      {
+        "name": "FindMyPhone",
+        "reason": "To make your phone ring",
+        "required": false
+      },
+      {
+        "name": "WriteWatchSettings",
+        "reason": "To change watch settings you ask for",
+        "required": false
+      },
+      {
+        "name": "ReadApps",
+        "reason": "To know which apps are on your watch",
+        "required": false
+      },
+      {
+        "name": "LaunchApps",
+        "reason": "To open an app you ask for",
+        "required": false
+      },
+      {
+        "name": "HomeControl",
+        "plugin": "31f5b241-8019-4680-a20f-765488b829d3",
+        "reason": "To control your home",
+        "required": false
+      },
+      {
+        "name": "InvokeAction",
+        "plugin": "31f5b241-8019-4680-a20f-765488b829d3",
+        "reason": "To send what you ask for to Home Assistant",
+        "required": false
+      },
+      {
+        "name": "InvokeAction",
+        "plugin": "0d520cba-326c-4a22-a269-d1ab1ae38977",
+        "reason": "To add tasks to Todoist",
         "required": false
       }
     ],
@@ -136,6 +184,11 @@
           "file": "images/bar_dismiss.png"
         },
         {
+          "type": "png",
+          "name": "BAR_CHECK",
+          "file": "images/bar_check.png"
+        },
+        {
           "type": "raw",
           "name": "ICON_MONEY",
           "file": "images/money.pdc"
@@ -144,6 +197,66 @@
           "type": "raw",
           "name": "ICON_CLOCK",
           "file": "images/clock.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "ICON_CALENDAR",
+          "file": "images/calendar.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "ICON_WEATHER",
+          "file": "images/weather.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "ICON_HOME",
+          "file": "images/home.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_SUN",
+          "file": "images/weather/sun.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_PARTLY_CLOUDY",
+          "file": "images/weather/partly_cloudy.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_CLOUDY",
+          "file": "images/weather/cloudy.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_LIGHT_RAIN",
+          "file": "images/weather/light_rain.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_HEAVY_RAIN",
+          "file": "images/weather/heavy_rain.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_LIGHT_SNOW",
+          "file": "images/weather/light_snow.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_HEAVY_SNOW",
+          "file": "images/weather/heavy_snow.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_RAIN_AND_SNOW",
+          "file": "images/weather/rain_and_snow.pdc"
+        },
+        {
+          "type": "raw",
+          "name": "WEATHER_UNKNOWN",
+          "file": "images/weather/unknown.pdc"
         }
       ]
     }

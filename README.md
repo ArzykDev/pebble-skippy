@@ -7,7 +7,8 @@ skipping over water brings the answer.
 You bring your own key for Anthropic, OpenRouter, Google Gemini, OpenAI or any
 OpenAI-compatible server. The Pebble app turns your speech into text, usually
 through its cloud service, and the text goes from your phone straight to that
-provider. There is no Skippy server.
+provider, along with the list of your plugins and what they and the watch report. There is no Skippy
+server.
 
 ## What it does
 
@@ -17,6 +18,12 @@ provider. There is no Skippy server.
   other calculations, shown in large type
 - Timers, alarms and reminders that ring on the watch without the phone; alarms
   and reminders also show in the timeline
+- [Plugins](https://developer.repebble.com/guides/plugins/preview/) installed in
+  the Pebble app: what they know and what they can do, such as lights and locks
+  in Home Assistant or new tasks in Todoist. Weather and calendar get their own
+  cards. Unlocking, deleting, sending and paying wait for a button on the watch.
+  Scenes, automations and whatever Home Assistant opens and closes, such as
+  blinds, a garage door or a gate, run at once
 - A home screen with what is due next and the last answer
 - Follow-up questions for five minutes, then a fresh start
 - Three looks (Stone, Bars, Sphere), accent colour and dark mode taken from the
@@ -29,7 +36,12 @@ provider. There is no Skippy server.
    to the language you speak.
 3. Put Skippy on a Quick Launch button. Holding it starts listening at once.
 
-The key is stored unencrypted on the phone, inside the Pebble app.
+4. For your home and tasks, install the Home Assistant and Todoist plugins from
+   the Pebble app store and set them up. The Pebble app asks before Skippy first
+   controls something. Reading does not always ask.
+
+The key and the last conversation are stored unencrypted on the phone, inside the
+Pebble app.
 
 ## Building
 
@@ -48,8 +60,8 @@ and phone, and what comes next.
 
 ## Icons
 
-The money and clock pictures are system icons from
-[PebbleOS](https://github.com/coredevices/PebbleOS), converted to PDC from the SVG
-sources in `resources/icon-src/`. `bar_snooze.png` and `bar_dismiss.png` come from
+The money, clock, calendar, weather and check mark pictures are system icons from
+[PebbleOS](https://github.com/coredevices/PebbleOS), most of them converted to PDC
+from the SVG sources in `resources/icon-src/`. `bar_snooze.png` and `bar_dismiss.png` come from
 [Bobby](https://github.com/pebble-dev/bobby-assistant). Both projects are under
 Apache-2.0. Everything else is under the [MIT licence](LICENSE).

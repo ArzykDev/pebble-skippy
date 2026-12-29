@@ -1,4 +1,4 @@
-// The one main screen: home, listening, thinking, acting, answer and error.
+// The one main screen: home, listening, thinking, acting, confirming, answer and error.
 #include "ui.h"
 #include "app.h"
 #include "clock.h"
@@ -10,9 +10,10 @@
 #define TEXT_CHUNKS 4
 #define ANSWER_KEEP_S 600
 #define SOON_S 900
+#define CONFIRM_GUARD_MS 500  // a press in this time was meant for what the question covered
 #define LISTEN_DELAY_MS 380  // lets the orb arrive before the system's voice screen covers it
 
-typedef enum { VIEW_HOME, VIEW_LISTEN, VIEW_THINK, VIEW_ACT, VIEW_ANSWER, VIEW_ERROR } View;
+typedef enum { VIEW_HOME, VIEW_LISTEN, VIEW_THINK, VIEW_ACT, VIEW_CONFIRM, VIEW_ANSWER, VIEW_ERROR } View;
 
 typedef struct {
   int32_t at;
@@ -44,7 +45,16 @@ static char s_error_text[101];
 static HomeCard s_cards[CLOCK_MAX + 2];
 static int s_card_count, s_first_card;
 static int s_scroll, s_scroll_max;
-static GDrawCommandImage *s_icons[ICON_SEARCH + 1];
+static GDrawCommandImage *s_icons[ICON_COUNT];
+static GDrawCommandImage *s_picture;
+static int s_picture_shown;
+
+static ActionBarLayer *s_bar;  // only while it asks for a yes
+static GBitmap *s_check, *s_cross;
+static int s_confirm_id;
+static uint32_t s_confirm_ms;
+static char s_confirm[41], s_confirm_detail[161];
+static View s_under;  // what the phone's question covers
 
 // ------------------------------------------------------------ layout
 
@@ -86,6 +96,12 @@ static void prv_move_orb(bool jump) {
     case VIEW_LISTEN: state = ORB_LISTENING; y = size.h * 42 / 100; k = big ? 100 : 75; break;
     case VIEW_THINK: state = ORB_THINKING; y = size.h * 64 / 100; k = big ? 100 : 75; break;
     case VIEW_ACT: state = ORB_ACTING; y = size.h * 41 / 100; k = big ? 100 : 75; break;
+    case VIEW_CONFIRM:
+      state = ORB_LISTENING;
+      cx = PBL_IF_ROUND_ELSE(24, 0) + (size.w - ACTION_BAR_WIDTH - PBL_IF_ROUND_ELSE(24, 0)) / 2;
+      y = size.h * PBL_IF_ROUND_ELSE(27, 25) / 100;
+      k = big ? 60 : 42;
+      break;
     case VIEW_ANSWER: state = s_answer.card.more ? ORB_THINKING : ORB_ANSWERING; y = size.h - (big ? 24 : 17); k = big ? 55 : 40; break;
     case VIEW_ERROR: state = ORB_ERROR; y = size.h * 34 / 100; k = big ? 100 : 70; break;
     default:
@@ -175,6 +191,7 @@ static void prv_card_texts(const HomeCard *card, char *title, size_t title_size,
       copy_text(title, s_answer.card.caption[0] ? s_answer.card.caption : S_LAST_ANSWER, title_size);
       if (s_answer.card.card == CARD_VALUE) snprintf(value, value_size, "%s", s_answer.card.value);
       copy_text(sub, s_answer.card.card == CARD_VALUE ? s_answer.card.unit : s_text, sub_size);
+      for (char *tab = sub; (tab = strchr(tab, '\t')); ) *tab = ' ';
       return;
   }
   prv_clock_time(card->when, value, value_size);
@@ -325,27 +342,108 @@ static const char *prv_error_detail(void) {
   }
 }
 
+static void prv_draw_confirm(GContext *ctx, const Layout *l) {
+  int x = PBL_IF_ROUND_ELSE(24, l->inset), y = l->bounds.size.h * PBL_IF_ROUND_ELSE(43, 42) / 100;
+  int width = l->bounds.size.w - ACTION_BAR_WIDTH - x - 4, bottom = l->bounds.size.h - PBL_IF_ROUND_ELSE(24, 0);
+  GFont font = prv_measure(s_confirm, l->title, width).h < (l->big ? 40 : 34) ? l->title : l->body_bold;
+  int h = prv_measure(s_confirm, font, width).h;
+  if (h > (l->big ? 56 : 40)) h = l->big ? 56 : 40;
+  prv_text(ctx, s_confirm, font, GRect(x, y, width, h + 8), g_theme.fg, GTextAlignmentCenter);
+  y += h + (l->big ? 6 : 3);
+  font = prv_measure(s_confirm_detail, l->body, width).h <= bottom - y ? l->body : l->small;
+  prv_text(ctx, s_confirm_detail, font, GRect(x, y, width, bottom - y), g_theme.fg, GTextAlignmentCenter);
+}
+
+#ifdef PBL_COLOR
+#define PICTURE_FILL g_theme.accent
+#else
+#define PICTURE_FILL g_theme.bg
+#endif
+
+static bool prv_colour_command(GDrawCommand *command, uint32_t index, void *context) {
+  if (gdraw_command_get_stroke_color(command).a) gdraw_command_set_stroke_color(command, g_theme.fg);
+  if (gdraw_command_get_fill_color(command).a) gdraw_command_set_fill_color(command, PICTURE_FILL);
+  return true;
+}
+
+// The weather of the answer, or NULL.
+static GDrawCommandImage *prv_picture(void) {
+  static const uint32_t RESOURCES[] = {
+    0, RESOURCE_ID_WEATHER_SUN, RESOURCE_ID_WEATHER_PARTLY_CLOUDY, RESOURCE_ID_WEATHER_CLOUDY, RESOURCE_ID_WEATHER_LIGHT_RAIN,
+    RESOURCE_ID_WEATHER_HEAVY_RAIN, RESOURCE_ID_WEATHER_LIGHT_SNOW, RESOURCE_ID_WEATHER_HEAVY_SNOW, RESOURCE_ID_WEATHER_RAIN_AND_SNOW,
+    RESOURCE_ID_WEATHER_UNKNOWN,
+  };
+  int picture = s_answer.card.picture < ARRAY_LENGTH(RESOURCES) ? s_answer.card.picture : 0;
+  if (picture != s_picture_shown) {
+    if (s_picture) gdraw_command_image_destroy(s_picture);
+    s_picture = picture ? gdraw_command_image_create_with_resource(RESOURCES[picture]) : NULL;
+    s_picture_shown = picture;
+  }
+  // Each time, because the theme can change.
+  if (s_picture) gdraw_command_list_iterate(gdraw_command_image_get_command_list(s_picture), prv_colour_command, NULL);
+  return s_picture;
+}
+
+// The lines "time<TAB>title" at the start of the text. Returns what follows them.
+static const char *prv_draw_rows(GContext *ctx, const Layout *l, int *y, int width) {
+  char *row = s_text, *end, *title;
+  int column = 0;
+  for (int draw = 0; draw < 2; draw++) {
+    for (row = s_text; (end = strchr(row, '\n')) && (title = strchr(row, '\t')) && title < end; row = end + 1) {
+      *title = *end = '\0';
+      if (!draw) {
+        int w = prv_measure(row, l->small_bold, width / 2).w;
+        if (w > column) column = w;
+      } else {
+        int x = l->inset + column + (l->big ? 8 : 5), room = l->inset + width - x, line = l->big ? 18 : 14;
+        int h = prv_measure(title + 1, l->small, room).h > line + 4 ? 2 * line : line;
+        prv_text(ctx, row, l->small_bold, GRect(l->inset, *y, column + 2, line + 4), g_theme.fg, GTextAlignmentLeft);
+        prv_text(ctx, title + 1, l->small, GRect(x, *y, room, h + 4), g_theme.fg, GTextAlignmentLeft);
+        *y += h + (l->big ? 5 : 3);
+      }
+      *title = '\t';
+      *end = '\n';
+    }
+  }
+  return row;
+}
+
 static void prv_draw_answer(GContext *ctx, const Layout *l) {
   int width = l->bounds.size.w - 2 * l->inset, foot = PBL_IF_ROUND_ELSE(46, l->big ? 40 : 28);
   int visible = l->bounds.size.h - l->top - foot, y = l->top - s_scroll;
   const Card *card = &s_answer.card;
   GTextAlignment align = PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft);
   int start = y;
-  if (card->card != CARD_NONE) {
+  // The top of a round screen is too narrow for a full line.
+  if (card->card == CARD_NONE) y += PBL_IF_ROUND_ELSE(18, 0);
+  const char *text = s_text;
+  if (card->card == CARD_LIST) {
+    prv_text(ctx, card->caption, l->body_bold, GRect(l->inset, y - 2, width, l->big ? 28 : 22), g_theme.fg, align);
+    y += l->big ? 30 : 22;
+    text = prv_draw_rows(ctx, l, &y, width);
+  } else if (card->card != CARD_NONE) {
     char value[24];
     if (card->card == CARD_COUNTDOWN) prv_countdown(card->when, value, sizeof(value));
     else snprintf(value, sizeof(value), "%s", card->value);
     int line = l->big ? 24 : 18;
+    GDrawCommandImage *picture = card->card == CARD_VALUE ? prv_picture() : NULL;
+    GSize pic = picture ? gdraw_command_image_get_bounds_size(picture) : GSizeZero;
+    int beside = pic.w ? pic.w + 6 : 0, caption_w = width - PBL_IF_ROUND_ELSE(0, beside);
     if (card->caption[0]) {
-      prv_text(ctx, card->caption, l->body, GRect(l->inset, y - 2, width, line + 4), g_theme.muted, align);
+      prv_text(ctx, card->caption, l->body, GRect(l->inset, y - 2, caption_w, line + 4), g_theme.muted, align);
       y += line + (l->big ? 4 : 2);
     }
     GSize unit = { 0, 0 };
     if (card->unit[0]) unit = graphics_text_layout_get_content_size(card->unit, l->title, GRect(0, 0, width, 40), GTextOverflowModeFill, GTextAlignmentLeft);
     int gap = unit.w ? 7 : 0;
-    GFont font = prv_number_font(value, width - unit.w - gap, l->big);
+    GFont font = prv_number_font(value, width - beside - unit.w - gap, l->big);
     GSize size = graphics_text_layout_get_content_size(value, font, GRect(0, 0, width, 60), GTextOverflowModeFill, GTextAlignmentLeft);
-    int x = l->inset + PBL_IF_ROUND_ELSE((width - size.w - gap - unit.w) / 2, 0);
+    int x = l->inset + PBL_IF_ROUND_ELSE((width - beside - size.w - gap - unit.w) / 2 + beside, 0);
+    if (picture) {
+      GPoint at = PBL_IF_ROUND_ELSE(GPoint(x - beside, y + (size.h + 6 - pic.h) / 2),
+                                    GPoint(l->inset + width - pic.w, start + (y + size.h + 6 - start - pic.h) / 2));
+      gdraw_command_image_draw(ctx, picture, at);
+    }
     prv_text(ctx, value, font, GRect(x, y, size.w + 4, size.h + 8), g_theme.fg, GTextAlignmentLeft);
     // Sits the unit on the number's baseline.
     if (unit.w) prv_text(ctx, card->unit, l->title, GRect(x + size.w + gap, y + size.h - unit.h + (l->big ? 1 : 0), unit.w + 4, unit.h + 8), g_theme.fg, GTextAlignmentLeft);
@@ -356,9 +454,9 @@ static void prv_draw_answer(GContext *ctx, const Layout *l) {
     y += l->big ? 5 : 3;
   }
   GFont font = l->title;
-  if (card->card != CARD_NONE || prv_measure(s_text, font, width).h > visible) font = l->body;
-  int h = prv_measure(s_text, font, width).h;
-  prv_text(ctx, s_text, font, GRect(l->inset, y, width, h + 10), g_theme.fg, align);
+  if (card->card != CARD_NONE || prv_measure(text, font, width).h > visible) font = l->body;
+  int h = prv_measure(text, font, width).h;
+  prv_text(ctx, text, font, GRect(l->inset, y, width, h + 10), g_theme.fg, align);
   y += h + 4;  // the measured height ends at the baseline
   s_scroll_max = y - start - visible;
   if (s_scroll_max < 0) s_scroll_max = 0;
@@ -375,6 +473,7 @@ static void prv_draw(Layer *layer, GContext *ctx) {
     case VIEW_LISTEN: prv_draw_labels(ctx, &l, S_LISTENING, "", h * 74 / 100); break;
     case VIEW_THINK: prv_draw_question(ctx, &l); break;
     case VIEW_ACT: prv_draw_labels(ctx, &l, s_status, s_detail, h * 72 / 100); break;
+    case VIEW_CONFIRM: prv_draw_confirm(ctx, &l); break;
     case VIEW_ANSWER: prv_draw_answer(ctx, &l); break;
     default: break;
   }
@@ -395,11 +494,44 @@ static void prv_tick(struct tm *now, TimeUnits changed) {
   layer_mark_dirty(s_canvas);
 }
 
+static void prv_clicks(void *context);
+static void prv_confirm_clicks(void *context);
+
+static uint32_t prv_now_ms(void) {
+  time_t s;
+  uint16_t ms;
+  time_ms(&s, &ms);
+  return (uint32_t)s * 1000 + ms;
+}
+
+static void prv_show_bar(bool show) {
+  if (show == (s_bar != NULL)) return;
+  if (show) {
+    s_check = gbitmap_create_with_resource(RESOURCE_ID_BAR_CHECK);
+    s_cross = gbitmap_create_with_resource(RESOURCE_ID_BAR_DISMISS);
+    s_bar = action_bar_layer_create();
+    action_bar_layer_set_background_color(s_bar, GColorBlack);
+    action_bar_layer_set_icon(s_bar, BUTTON_ID_UP, s_check);
+    action_bar_layer_set_icon(s_bar, BUTTON_ID_DOWN, s_cross);
+    action_bar_layer_set_click_config_provider(s_bar, prv_confirm_clicks);
+    action_bar_layer_add_to_window(s_bar, s_window);
+    return;
+  }
+  action_bar_layer_remove_from_window(s_bar);
+  action_bar_layer_destroy(s_bar);
+  s_bar = NULL;
+  gbitmap_destroy(s_check);
+  gbitmap_destroy(s_cross);
+  window_set_click_config_provider(s_window, prv_clicks);
+}
+
 static void prv_show(View view) {
   if (view == VIEW_ANSWER && s_answer.card.card == CARD_COUNTDOWN && s_answer.card.when <= time(NULL)) view = VIEW_HOME;
   s_view = view;
   // The ring window shares the orb and the tick with this one, which catches up when it appears again.
   if (window_stack_get_top_window() != s_window) return;
+  prv_show_bar(view == VIEW_CONFIRM);
+  if (view == VIEW_CONFIRM) s_confirm_ms = prv_now_ms();
   ui_set_icon(s_icon);
   if (view == VIEW_HOME) prv_collect_cards();
   bool seconds = view == VIEW_ANSWER && s_answer.card.card == CARD_COUNTDOWN;
@@ -420,8 +552,10 @@ static void prv_show_error(ErrorKind kind, const char *text) {
 
 void ui_set_icon(MsgIcon icon) {
   // Calculating and searching have no picture yet: the first is instant, the second runs at the provider.
-  static const uint32_t RESOURCES[] = { 0, RESOURCE_ID_ICON_MONEY, 0, RESOURCE_ID_ICON_CLOCK, 0 };
-  if (icon > ICON_SEARCH || !RESOURCES[icon]) icon = ICON_NONE;
+  static const uint32_t RESOURCES[ICON_COUNT] = {
+    0, RESOURCE_ID_ICON_MONEY, 0, RESOURCE_ID_ICON_CLOCK, 0, RESOURCE_ID_ICON_CALENDAR, RESOURCE_ID_ICON_WEATHER, RESOURCE_ID_ICON_HOME,
+  };
+  if (icon >= ICON_COUNT || !RESOURCES[icon]) icon = ICON_NONE;
   if (icon && !s_icons[icon]) s_icons[icon] = gdraw_command_image_create_with_resource(RESOURCES[icon]);
   orb_set_icon(s_icons[icon]);
 }
@@ -496,7 +630,23 @@ static void prv_on_settings(void) {
   layer_mark_dirty(s_canvas);
 }
 
+// The phone waits half a minute for the answer and then goes on without it.
+static void prv_end_confirm(void) {
+  if (s_view == VIEW_CONFIRM) prv_show(s_under);
+}
+
+static void prv_on_confirm(int id, const char *question, const char *detail) {
+  if (s_view != VIEW_CONFIRM) s_under = s_view == VIEW_ANSWER ? VIEW_ANSWER : VIEW_THINK;
+  s_confirm_id = id;
+  copy_text(s_confirm, question, sizeof(s_confirm));
+  copy_text(s_confirm_detail, detail, sizeof(s_confirm_detail));
+  vibes_short_pulse();
+  light_enable_interaction();
+  prv_show(VIEW_CONFIRM);
+}
+
 static void prv_on_status(bool acting, MsgIcon icon, const char *text, const char *detail) {
+  prv_end_confirm();
   if (s_view != VIEW_THINK && s_view != VIEW_ACT) return;  // a card is already showing
   copy_text(s_status, text, sizeof(s_status));
   copy_text(s_detail, detail, sizeof(s_detail));
@@ -505,13 +655,17 @@ static void prv_on_status(bool acting, MsgIcon icon, const char *text, const cha
 }
 
 static void prv_on_answer(const Card *card, const char *text) {
+  prv_end_confirm();
   bool first = s_view != VIEW_ANSWER;
   s_answer.card = *card;
+  // A timer that has rung by now would hide the text behind home.
+  if (!card->more && text[0] && card->card == CARD_COUNTDOWN && card->when <= time(NULL)) s_answer.card.card = CARD_NONE;
   s_answer.at = time(NULL);
   memset(s_text, 0, sizeof(s_text));
   copy_text(s_text, text, sizeof(s_text));
+  // The last message repeats the card, so what was scrolled to stays.
+  if (first || card->more) s_scroll = 0;
   if (first) {
-    s_scroll = 0;
     vibes_short_pulse();
     light_enable_interaction();
   }
@@ -520,6 +674,7 @@ static void prv_on_answer(const Card *card, const char *text) {
 }
 
 static void prv_on_error(ErrorKind kind, const char *text) {
+  prv_end_confirm();
   if (s_view != VIEW_ANSWER) {
     prv_show_error(kind, text);
     return;
@@ -527,15 +682,15 @@ static void prv_on_error(ErrorKind kind, const char *text) {
   // A card is up, so something was done already. An error screen would hide that and offer to repeat it.
   s_error = kind;
   copy_text(s_error_text, text, sizeof(s_error_text));
-  memset(s_text, 0, sizeof(s_text));
-  copy_text(s_text, prv_error_title(), sizeof(s_text));
+  size_t used = strlen(s_text);  // the rows of a list
+  copy_text(s_text + used, prv_error_title(), sizeof(s_text) - used);
   s_answer.card.more = false;
   prv_show(VIEW_ANSWER);
   prv_save_answer();
 }
 
 MsgHandlers ui_handlers(void) {
-  return (MsgHandlers){ prv_on_settings, prv_on_status, prv_on_answer, prv_on_error };
+  return (MsgHandlers){ prv_on_settings, prv_on_status, prv_on_answer, prv_on_error, prv_on_confirm };
 }
 
 // ------------------------------------------------------------ buttons and touch
@@ -628,9 +783,35 @@ static void prv_clicks(void *context) {
   window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
 }
 
+static void prv_confirm(bool yes) {
+  if (prv_now_ms() - s_confirm_ms < CONFIRM_GUARD_MS) return;
+  msg_confirm(s_confirm_id, yes);
+  prv_end_confirm();
+}
+
+static void prv_yes(ClickRecognizerRef recognizer, void *context) {
+  prv_confirm(true);
+}
+
+static void prv_no(ClickRecognizerRef recognizer, void *context) {
+  prv_confirm(false);
+}
+
+static void prv_confirm_clicks(void *context) {
+  window_single_click_subscribe(BUTTON_ID_UP, prv_yes);
+  window_single_click_subscribe(BUTTON_ID_DOWN, prv_no);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
+}
+
 #ifdef PBL_TOUCH
 static void prv_tap(const Recognizer *recognizer, RecognizerEvent event) {
   if (event != RecognizerEvent_Completed) return;
+  if (s_view == VIEW_CONFIRM) {
+    GPoint at = tap_recognizer_get_tap_point(recognizer);
+    GSize size = layer_get_bounds(s_canvas).size;
+    if (at.x >= size.w - ACTION_BAR_WIDTH) prv_confirm(at.y < size.h / 2);
+    return;
+  }
   if (s_view == VIEW_HOME && !prv_hero_home()) {
     GPoint at = tap_recognizer_get_tap_point(recognizer);
     Layout l = prv_layout();
@@ -693,8 +874,10 @@ static void prv_disappear(Window *window) {
 static void prv_unload(Window *window) {
   orb_animate(NULL);
   if (s_dictation) dictation_session_destroy(s_dictation);
+  prv_show_bar(false);
   layer_destroy(s_canvas);
-  for (int i = 0; i <= ICON_SEARCH; i++) {
+  if (s_picture) gdraw_command_image_destroy(s_picture);
+  for (int i = 0; i < ICON_COUNT; i++) {
     if (s_icons[i]) gdraw_command_image_destroy(s_icons[i]);
   }
   window_destroy(s_window);

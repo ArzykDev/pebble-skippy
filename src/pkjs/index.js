@@ -53,6 +53,7 @@ Pebble.addEventListener('appmessage', (event) => {
   else if (!running || payload.SEQ !== running.seq) return;
   else if (payload.OP === link.OP.CANCEL) stopRunning();
   else if (payload.OP === link.OP.CLOCK_RESULT) running.clockResult(payload.KIND);
+  else if (payload.OP === link.OP.CONFIRM_RESULT) running.confirmResult(payload.ID, payload.KIND === 1);
 });
 
 Pebble.addEventListener('configmessage', (event) => {

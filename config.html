@@ -246,6 +246,16 @@ ol { margin: 0; padding-left: 20px; }
   </section>
 
   <section>
+    <h2 data-t="plugins"></h2>
+    <div class="group">
+      <div class="part">
+        <p id="plugins"></p>
+        <p class="hint" data-t="pluginsHint"></p>
+      </div>
+    </div>
+  </section>
+
+  <section>
     <h2 data-t="privacy"></h2>
     <p data-t="privacyText"></p>
   </section>
@@ -328,8 +338,11 @@ const TEXT = {
     about: 'About you',
     aboutHint: 'Your town, home currency and units help. For example: “I live in Leeds, I pay in pounds and I want temperatures in Celsius.”',
     aboutSent: 'This text is sent to the provider with every question.',
+    plugins: 'Plugins',
+    noPlugins: 'None installed',
+    pluginsHint: 'Skippy can use what these know and do. Add more, such as Home Assistant or Todoist, on the Plugins tab of the Pebble app. It asks you before Skippy first does something with one. Reading does not always ask.',
     privacy: 'Privacy',
-    privacyText: 'Your key is stored on this phone, inside the Pebble app, and it is not encrypted. The Pebble app turns your speech into text, usually through its cloud service. The text then goes straight to the provider you picked. There is no Skippy server.',
+    privacyText: 'Your key and the last conversation are stored on this phone, inside the Pebble app, and they are not encrypted. The Pebble app turns your speech into text, usually through its cloud service. The text then goes straight to the provider you picked, along with the list of your plugins and what they and your watch report, such as events in your calendar. There is no Skippy server.',
     start: 'Before your first question',
     startSpeech: 'In the Pebble app’s settings, open Speech Recognition and set Spoken Language to the language you speak.',
     startButton: 'Put Skippy on a Quick Launch button. When you hold it, Skippy starts listening right away.',
@@ -395,8 +408,11 @@ const TEXT = {
     about: 'O tobě',
     aboutHint: 'Pomůže město, kde bydlíš, domácí měna a jednotky. Třeba: „Bydlím v Olomouci, platím v korunách a teploty chci ve stupních Celsia.“',
     aboutSent: 'Tenhle text dostane poskytovatel s každou otázkou.',
+    plugins: 'Pluginy',
+    noPlugins: 'Žádný není nainstalovaný',
+    pluginsHint: 'Skippy může používat, co tyhle pluginy vědí a umějí. Další, třeba Home Assistant nebo Todoist, přidáš v aplikaci Pebble na kartě Plugins. Než Skippy přes některý poprvé něco udělá, aplikace se tě zeptá. Na čtení se ptát nemusí.',
     privacy: 'Soukromí',
-    privacyText: 'Klíč je uložený v tomhle telefonu uvnitř aplikace Pebble a není zašifrovaný. Řeč převádí na text aplikace Pebble, obvykle přes svou cloudovou službu. Text otázky pak jde rovnou k poskytovateli, kterého si vybereš. Skippy žádný vlastní server nemá.',
+    privacyText: 'Klíč i poslední konverzace jsou uložené v tomhle telefonu uvnitř aplikace Pebble a nejsou zašifrované. Řeč převádí na text aplikace Pebble, obvykle přes svou cloudovou službu. Text otázky pak jde rovnou k poskytovateli, kterého si vybereš, a s ním i seznam tvých pluginů a to, co zjistí pluginy a hodinky, třeba události z kalendáře. Skippy žádný vlastní server nemá.',
     start: 'Než se poprvé zeptáš',
     startSpeech: 'V nastavení aplikace Pebble najdi Speech Recognition a u Spoken Language vyber jazyk, kterým mluvíš.',
     startButton: 'Dej aplikaci Skippy na některé tlačítko rychlého spuštění (Quick Launch). Když ho podržíš, Skippy začne hned poslouchat.',
@@ -660,6 +676,7 @@ function render() {
   $('searchHint').textContent = t(canSearch || !p ? 'searchHint' : 'searchNo');
   fill('about', v.about || '');
   count();
+  $('plugins').textContent = (v.plugins || []).join(', ') || t('noPlugins');
 }
 
 function renderProvider(v, p) {

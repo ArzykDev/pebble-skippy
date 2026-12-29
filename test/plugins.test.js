@@ -1,0 +1,251 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { boot } = require('./fakes');
+
+// Tuesday 29 December 2026, 14:05 local time.
+const NOW = new Date(2026, 11, 29, 14, 5);
+const seconds = (...date) => new Date(...date).getTime() / 1000;
+const short = (text) => ({ shortText: { text } });
+
+const HOME = {
+  uuid: '31f5b241-0000-0000-0000-000000000000',
+  name: 'Home Assistant',
+  sources: [
+    { category: 'home', items: ['device'], properties: { name: ['shortText'], on: ['boolean', 'shortText'], picture: ['image'] } },
+    { category: 'home', items: ['configured'], properties: { configured: ['boolean'] } }
+  ],
+  actions: [
+    {
+      name: 'set_on', description: 'Turn things on or off.', callerPermissions: [{ name: '31f5b241:HomeControl' }],
+      parameters: {
+        type: 'object',
+        properties: { name: { type: ['string', 'null'], minLength: 1 }, on: { type: 'boolean' }, level: { anyOf: [{ type: 'null' }, { type: 'integer' }] } },
+        required: ['on'],
+        anyOf: [{ required: ['name'] }, { required: ['room'] }]
+      }
+    },
+    { name: 'unlock', description: 'Unlock.', parameters: { type: 'object', properties: { name: { type: 'string' } } }, destructive: true, requiresConfirmation: true },
+    { name: 'sendMessage', description: 'Send.', parameters: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' } } } },
+    { name: 'run_automation', description: 'Run a scene.', destructive: true }
+  ]
+};
+const PHONE = {
+  uuid: '00000000-0000-0000-0001-000000000008', name: 'Find My Phone',
+  sources: [{ category: 'phone', items: ['find_my_phone'], properties: { ringing: ['boolean'] } }],
+  actions: [{ name: 'ring', description: 'Ring the phone.' }]
+};
+const INDEX_CLOCK = { uuid: '00000000-0000-0000-0002-000000000001', name: 'Timers & Alarms (Index)', sources: [], actions: [{ name: 'set_timer', description: '' }] };
+const WEATHER = { uuid: 'w', name: 'Weather', actions: [], sources: [{ category: 'weather', items: ['location'], properties: { name: ['shortText'] }, callerPermissions: [{ name: 'Location' }] }] };
+const CALENDAR = { uuid: 'c', name: 'Calendar', actions: [], sources: [{ category: 'calendar', items: ['event'], properties: { name: ['shortText'] } }] };
+
+function setup(t, options) {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const phone = boot(options);
+  const tools = phone.load('tools.js');
+  const { Signal } = phone.load('http.js');
+  const ctx = {
+    lang: 'cs', signal: new Signal(), statuses: [], questions: [], answer: true,
+    status: (...args) => ctx.statuses.push(args),
+    started: 0,
+    acting: () => { ctx.started += 1; },
+    confirm: (...args) => { ctx.questions.push(args); return Promise.resolve(ctx.answer); }
+  };
+  return { phone, ctx, list: tools.list, run: (name, args) => tools.run(tools.list(), name, args, ctx) };
+}
+
+test('actions become tools with a schema every provider takes', (t) => {
+  const { list } = setup(t, { plugins: [HOME, PHONE, INDEX_CLOCK] });
+  const names = list().map((tool) => tool.name).filter((name) => /__|read|get/.test(name));
+  assert.deepStrictEqual(names, ['read_source', 'home_assistant__set_on', 'home_assistant__unlock',
+    'home_assistant__sendmessage', 'home_assistant__run_automation', 'find_my_phone__ring']);
+  const setOn = list().find((tool) => tool.name === 'home_assistant__set_on');
+  assert.strictEqual(setOn.description, 'Home Assistant: Turn things on or off.');
+  assert.deepStrictEqual(setOn.schema, {
+    type: 'object',
+    properties: { name: { type: 'string' }, on: { type: 'boolean' }, level: { type: 'integer' } },
+    required: ['on'],
+    additionalProperties: false
+  });
+  const read = list().find((tool) => tool.name === 'read_source');
+  assert.deepStrictEqual(read.schema.properties.source.enum, ['home/device'], 'neither the ringer nor internals');
+  assert.match(read.description, /- home\/device \(Home Assistant\): name, on$/);
+});
+
+test('the description of read_source stays under what OpenAI accepts', (t) => {
+  const wide = Object.assign({}, HOME, { sources: [{ category: 'home', items: Array.from({ length: 60 }, (_, i) => `room_number_${i}`), properties: { name: ['shortText'] } }] });
+  const { list } = setup(t, { plugins: [wide, PHONE] });
+  const read = list().find((tool) => tool.name === 'read_source');
+  assert.ok(read.description.length <= 1024 && read.schema.properties.source.enum.length === 60);
+});
+
+test('a broken plugin does not take the own tools down', (t) => {
+  const { list, phone } = setup(t, { plugins: [{ uuid: 'x', name: 'Bad', actions: [null] }] });
+  assert.strictEqual(list().length, 5);
+  assert.match(phone.logs[0], /Plugins not available/);
+});
+
+test('a source is read once and closed, two plugins with the same one are told apart', async (t) => {
+  const other = Object.assign({}, HOME, { uuid: 'g', name: 'Google Home', actions: [] });
+  const devices = [{ instanceId: 'light.kitchen', properties: { name: short('Kuchyň'), on: { boolean: { value: true } }, picture: {} } }];
+  const { phone, run } = setup(t, { plugins: [HOME, other], sources: { 'home/device': devices } });
+  const result = await run('read_source', { source: 'home/device of Google Home' });
+  assert.strictEqual(result.content, '[light.kitchen] name: Kuchyň; on: yes');
+  assert.strictEqual(phone.subscribed[0].plugin, 'g');
+  assert.strictEqual(phone.subscribed[0].limit, 200);
+  assert.strictEqual(phone.open, 0);
+  assert.strictEqual((await run('read_source', { source: 'phone/find_my_phone' })).isError, true);
+});
+
+test('an action runs with the arguments as given and reports what the plugin says', async (t) => {
+  const replies = [{ ok: true, text: 'Kuchyň off.' }, { ok: false, code: 'INVALID_ARGS', message: 'No room called kuchyni.' }, { ok: false, code: 'TIMEOUT' }];
+  const { phone, ctx, run } = setup(t, { plugins: [HOME], invoke: (request, number) => replies[number - 1] });
+  assert.deepStrictEqual(await run('home_assistant__set_on', { name: 'Kuchyň', on: false }), { content: 'Kuchyň off.' });
+  assert.strictEqual(ctx.started, 1);
+  assert.deepStrictEqual(phone.invoked[0], { plugin: HOME.uuid, action: 'set_on', args: { name: 'Kuchyň', on: false }, timeoutMs: 20000 });
+  assert.deepStrictEqual(ctx.statuses, [['Home Assistant', 'Kuchyň', 7]]);
+  assert.deepStrictEqual(await run('home_assistant__set_on', { on: true }), { content: 'INVALID_ARGS: No room called kuchyni.', isError: true });
+  assert.match((await run('home_assistant__set_on', { on: true })).content, /may have happened/);
+  assert.deepStrictEqual(ctx.questions, []);
+  await run('home_assistant__run_automation', {});
+  assert.deepStrictEqual(ctx.questions, [], 'destructive alone does not ask, as in Index');
+});
+
+test('a risky action waits for the watch', async (t) => {
+  const { phone, ctx, run } = setup(t, { plugins: [HOME] });
+  await run('home_assistant__unlock', { name: 'Vchod', code: 12 });
+  await run('home_assistant__sendmessage', { text: 'Už jedu,\n\nHome Assistant', to: 'Petr' });
+  assert.deepStrictEqual(ctx.questions, [['Odemknout?', 'Home Assistant\n12, Vchod'], ['Odeslat?', 'Home Assistant\nPetr, Už jedu, Home Assistant']]);
+  assert.strictEqual(phone.invoked.length, 2);
+  for (const answer of [false, null]) {
+    ctx.answer = answer;
+    const result = await run('home_assistant__unlock', { name: 'Vchod' });
+    assert.match(result.content, /^Not done/);
+  }
+  assert.deepStrictEqual([phone.invoked.length, ctx.started], [2, 2]);
+});
+
+test('permissions: the watch says when the phone is asking, a refusal is final', async (t) => {
+  let state = 'prompt';
+  let refusal = null;
+  const { phone, ctx, run } = setup(t, {
+    plugins: [HOME, WEATHER],
+    permission: () => Promise.resolve(state),
+    invoke: () => { if (state === 'prompt') { state = 'granted'; return { ok: false, code: 'PERMISSION_DENIED' }; } return { ok: true }; },
+    sources: { 'weather/location': (subscription) => { refusal = subscription; subscription.onError({ code: 'PERMISSION_DENIED' }); } }
+  });
+  const waiting = run('get_weather', {});
+  await phone.settle();
+  refusal.onData({ instances: [{ instanceId: '1', properties: { name: short('Praha') } }] });
+  assert.match((await waiting).content, /Praha/, 'goes on by itself after the user allows it');
+  assert.strictEqual(ctx.statuses.pop()[0], 'Povol to v telefonu');
+
+  assert.match((await run('home_assistant__set_on', { on: true })).content, /has not allowed/, 'refused for good while it was asked');
+  state = 'denied';
+  assert.match((await run('home_assistant__set_on', { on: true })).content, /allow Home Assistant for Skippy/);
+  assert.match((await run('get_weather', {})).content, /allow Weather for Skippy/);
+  assert.strictEqual(phone.invoked.length, 1);
+  assert.strictEqual(phone.open, 0);
+});
+
+test('permissions: a plugin of the Pebble app itself waits for a slow answer', async (t) => {
+  const { phone, run } = setup(t, {
+    plugins: [Object.assign({}, PHONE, { actions: [{ name: 'ring', description: '', callerPermissions: [{ name: 'FindMyPhone' }] }] })],
+    // The app calls the second permission denied for its own plugins, which do not need it.
+    permission: (name) => Promise.resolve(/InvokeAction$/.test(name) ? 'denied' : 'prompt'),
+    invoke: (request, number) => (number < 2 ? { ok: false, code: 'PERMISSION_DENIED' } : { ok: true })
+  });
+  assert.deepStrictEqual(await run('find_my_phone__ring', {}), { content: 'Done.' });
+  assert.strictEqual(phone.invoked.length, 2);
+});
+
+test('permissions: a refusal ends the wait for a source at once', async (t) => {
+  let state = 'prompt';
+  let asked = null;
+  const { phone, run } = setup(t, {
+    plugins: [WEATHER], permission: () => Promise.resolve(state), sources: { 'weather/location': (subscription) => { asked = subscription; } }
+  });
+  const waiting = run('get_weather', {});
+  await phone.settle();
+  state = 'denied';
+  asked.onError({ code: 'PERMISSION_DENIED' });
+  assert.match((await waiting).content, /allow Weather for Skippy/);
+});
+
+test('weather: a card for now and for a later day', async (t) => {
+  const start = seconds(2026, 11, 29);
+  const days = (values) => ({ series: { start, stepSec: 86400, numericValue: { values, unit: '°C' } } });
+  const words = (stepSec, values) => ({ series: { start, stepSec, longText: { values } } });
+  const praha = {
+    instanceId: 'p',
+    properties: {
+      name: short('Praha'),
+      temperature: { shortText: { text: '-1°C' }, numericValue: { value: -1.4, unit: '°C' } },
+      condition_code: { longText: { text: 'light_snow' } },
+      hourly_condition: words(3600, Array.from({ length: 48 }, (_, hour) => `h${hour}`)),
+      daily_high: days([1, 3, null]),
+      daily_low: days([-4, -6, 0]),
+      daily_condition_code: words(86400, ['sun', 'cloudy', 'sun'])
+    }
+  };
+  const { run } = setup(t, { plugins: [WEATHER], sources: { 'weather/location': [praha, { instanceId: 'b', properties: { name: short('Brno') } }] } });
+  const now = await run('get_weather', {});
+  assert.deepStrictEqual(now.card, { CARD: 1, ICON: 6, CAPTION: 'Praha', VALUE: '-1', UNIT: '°C' });
+  assert.match(now.content, /hourly_condition:\n2026-12-29T14:00: h14\n/, 'hours that are over are left out');
+  assert.match(now.content, /daily_high, daily_low:\n2026-12-29: 1, -4\n2026-12-30: 3, -6\n2026-12-31: \?, 0\n.*not in the place's own/);
+  const later = await run('get_weather', { place: 'praha', day: '2026-12-30' });
+  assert.deepStrictEqual(later.card, { CARD: 1, ICON: 3, CAPTION: 'Praha, zítra', VALUE: '3/-6', UNIT: '°C' });
+  const missing = await run('get_weather', { day: '2027-01-20' });
+  assert.ok(!missing.card && /no forecast for that day/.test(missing.content));
+  assert.match((await run('get_weather', { place: 'London' })).content, /only for: Praha, Brno/);
+  assert.match((await run('get_weather', { day: 'zítra' })).content, /day must be/);
+});
+
+test('calendar: one day as a list, all-day events on their own day', async (t) => {
+  const event = (name, start, end, allDay) => ({
+    instanceId: name,
+    properties: { name: short(name), starts_at: { shortText: { text: 'x' }, timestamp: { value: start } }, ends_at: { timestamp: { value: end } }, all_day: { boolean: { value: !!allDay } } }
+  });
+  const events = [
+    event('Porada', seconds(2026, 11, 29, 15), seconds(2026, 11, 29, 16)),
+    event('Dovolená', Date.UTC(2026, 11, 28) / 1000, Date.UTC(2026, 11, 31) / 1000, true),
+    event('Noční', seconds(2026, 11, 29, 22), seconds(2026, 11, 30, 6)),
+    event('Svátek', Date.UTC(2026, 11, 30) / 1000, Date.UTC(2026, 11, 31) / 1000, true),
+    event('Zubař', seconds(2026, 11, 30, 9), seconds(2026, 11, 31)),
+    event('Silvestr', seconds(2026, 11, 31, 18, 30), seconds(2027, 0, 1, 2))
+  ];
+  const { run } = setup(t, { plugins: [CALENDAR], sources: { 'calendar/event': events } });
+  const tomorrow = await run('get_calendar', { day: '2026-12-30', show_list: true });
+  assert.deepStrictEqual(tomorrow.card, { CARD: 3, CAPTION: 'Zítra', ROWS: 'celý den\tDovolená\ndo 6:00\tNoční\ncelý den\tSvátek\n9:00\tZubař\n' });
+  assert.match(tomorrow.content, /- Wednesday 2026-12-30 all day: Svátek\n- Wednesday 2026-12-30T09:00 to 2026-12-31T00:00: Zubař$/);
+  const week = await run('get_calendar', { show_list: true });
+  assert.strictEqual(week.card.ROWS, '15:00\tPorada\ncelý den\tDovolená\n22:00\tNoční\nst\tSvátek\nst 9:00\tZubař\nčt 18:30\tSilvestr\n');
+  assert.strictEqual((await run('get_calendar', { show_list: false })).card, undefined);
+  assert.strictEqual((await run('get_calendar', { day: '2027-01-03', show_list: true })).content, 'Nothing is in the calendar for that time.');
+  // The Pebble app gives seven times 24 hours, so of the last day only a part.
+  assert.match((await run('get_calendar', { day: '2027-01-05', show_list: true })).content, /Nothing that starts after 2027-01-05T14:05 can be read/);
+  events.length = 0;
+  assert.match((await run('get_calendar', { show_list: true })).content, /no access to the calendars/);
+});
+
+test('through the watch: confirm, act, and a list before the text', async () => {
+  const use = (id, name, input) => ({ type: 'tool_use', id, name, input });
+  const claude = (stop, content) => ({ body: { stop_reason: stop, content } });
+  const script = [
+    claude('tool_use', [use('a', 'home_assistant__unlock', { name: 'Vchod' })]),
+    claude('end_turn', [{ type: 'text', text: 'Odemčeno.' }])
+  ];
+  const options = { plugins: [HOME], server: (request, number) => script[(number - 1) % 2], store: { keys: { anthropic: 'k' }, settings: { search: false, lang: 'cs' } } };
+  const phone = boot(options);
+  const sent = await phone.ask('odemkni vchod');
+  assert.deepStrictEqual(sent.map((message) => message.OP), [11, 16, 11, 11, 12]);
+  assert.deepStrictEqual([sent[1].ID, sent[1].TEXT, sent[1].DETAIL], [1, 'Odemknout?', 'Home Assistant\nVchod']);
+  assert.strictEqual(phone.invoked.length, 1);
+
+  // An answer to another question must not open the door.
+  phone.confirm = () => null;
+  await phone.ask('odemkni vchod');
+  phone.emit('appmessage', { payload: { OP: 5, SEQ: phone.sent[phone.sent.length - 1].SEQ, ID: 7, KIND: 1 } });
+  await phone.settle();
+  assert.strictEqual(phone.invoked.length, 1);
+  phone.cancel();
+});

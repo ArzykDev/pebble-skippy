@@ -8,7 +8,8 @@
 #define PHONE_JS_MS 12000
 #define RETRIES 2
 
-enum { OP_ASK = 1, OP_CANCEL, OP_CLOCK_RESULT, OP_CLOCKS, OP_SETTINGS = 10, OP_STATUS, OP_ANSWER, OP_ERROR, OP_CLOCK_ADD, OP_CLOCK_REMOVE };
+enum { OP_ASK = 1, OP_CANCEL, OP_CLOCK_RESULT, OP_CLOCKS, OP_CONFIRM_RESULT,
+       OP_SETTINGS = 10, OP_STATUS, OP_ANSWER, OP_ERROR, OP_CLOCK_ADD, OP_CLOCK_REMOVE, OP_CONFIRM };
 
 static MsgHandlers s_handlers;
 static int32_t s_seq;
@@ -23,7 +24,7 @@ static char s_question[512];
 // What still has to go out. One slot each is enough: a new question replaces the old one, and
 // the phone waits for a clock result before it sends the next clock message.
 static bool s_send_ask, s_send_cancel, s_send_clocks;
-static int s_send_result = -1;
+static int s_send_result = -1, s_send_confirm = -1, s_confirm_id;
 static int s_sent_op;
 static int32_t s_sent_seq;
 
@@ -47,7 +48,8 @@ static void prv_expect(uint32_t ms) {
 
 static void prv_pump(void) {
   if (s_sending || !s_js_ready) return;
-  int op = s_send_result >= 0 ? OP_CLOCK_RESULT : s_send_cancel ? OP_CANCEL : s_send_ask ? OP_ASK : s_send_clocks ? OP_CLOCKS : 0;
+  int op = s_send_result >= 0 ? OP_CLOCK_RESULT : s_send_cancel ? OP_CANCEL : s_send_ask ? OP_ASK
+           : s_send_confirm >= 0 ? OP_CONFIRM_RESULT : s_send_clocks ? OP_CLOCKS : 0;
   DictionaryIterator *out;
   if (!op || app_message_outbox_begin(&out) != APP_MSG_OK) return;
   dict_write_uint8(out, MESSAGE_KEY_OP, op);
@@ -55,6 +57,9 @@ static void prv_pump(void) {
   dict_write_int32(out, MESSAGE_KEY_SEQ, op == OP_CANCEL ? s_seq - 1 : s_seq);
   if (op == OP_CLOCK_RESULT) {
     dict_write_uint8(out, MESSAGE_KEY_KIND, s_send_result);
+  } else if (op == OP_CONFIRM_RESULT) {
+    dict_write_uint8(out, MESSAGE_KEY_KIND, s_send_confirm);
+    dict_write_int32(out, MESSAGE_KEY_ID, s_confirm_id);
   } else if (op != OP_CANCEL) {
     static char s_clocks[CLOCK_MAX * (CLOCK_LABEL + 18) + 1];  // 18 for the numbers, tabs and line break
     clock_list(s_clocks, sizeof(s_clocks));
@@ -74,6 +79,7 @@ static void prv_sent(DictionaryIterator *iter, void *context) {
   s_retries = 0;
   if (s_sent_op == OP_CLOCK_RESULT) s_send_result = -1;
   if (s_sent_op == OP_CANCEL) s_send_cancel = false;
+  if (s_sent_op == OP_CONFIRM_RESULT) s_send_confirm = -1;
   if (s_sent_op == OP_ASK && s_send_ask && s_sent_seq == s_seq) {
     s_send_ask = false;
     prv_expect(ANSWER_MS);
@@ -93,7 +99,7 @@ static void prv_not_sent(DictionaryIterator *iter, AppMessageResult reason, void
     return;
   }
   s_retries = 0;
-  s_send_result = -1;
+  s_send_result = s_send_confirm = -1;
   s_send_cancel = false;
   prv_fail(ERR_NO_PHONE, "");
 }
@@ -135,7 +141,7 @@ static void prv_received(DictionaryIterator *iter, void *context) {
       break;
     case OP_ANSWER: {
       Card card = { .card = prv_int(iter, MESSAGE_KEY_CARD), .more = prv_int(iter, MESSAGE_KEY_MORE),
-                    .set_clock = s_set_clock, .when = prv_int(iter, MESSAGE_KEY_WHEN) };
+                    .set_clock = s_set_clock, .picture = prv_int(iter, MESSAGE_KEY_ICON), .when = prv_int(iter, MESSAGE_KEY_WHEN) };
       copy_text(card.caption, prv_str(iter, MESSAGE_KEY_CAPTION), sizeof(card.caption));
       copy_text(card.value, prv_str(iter, MESSAGE_KEY_VALUE), sizeof(card.value));
       copy_text(card.unit, prv_str(iter, MESSAGE_KEY_UNIT), sizeof(card.unit));
@@ -159,6 +165,9 @@ static void prv_received(DictionaryIterator *iter, void *context) {
       s_set_clock = true;
       s_send_result = clock_remove(prv_int(iter, MESSAGE_KEY_ID), kind);
       prv_pump();
+      break;
+    case OP_CONFIRM:
+      s_handlers.confirm(prv_int(iter, MESSAGE_KEY_ID), text, prv_str(iter, MESSAGE_KEY_DETAIL));
       break;
   }
 }
@@ -186,7 +195,7 @@ void msg_ask(const char *text) {
   s_seq++;
   s_waiting = s_send_ask = true;
   s_send_cancel = s_set_clock = false;
-  s_send_result = -1;
+  s_send_result = s_send_confirm = -1;
   prv_expect(PHONE_JS_MS + (s_js_ready ? ANSWER_MS : 0));
   prv_pump();
 }
@@ -198,9 +207,15 @@ void msg_cancel(void) {
   s_timeout = NULL;
   bool never_left = s_send_ask && !s_sending;
   s_send_ask = false;
-  s_send_result = -1;
+  s_send_result = s_send_confirm = -1;
   s_seq++;
   s_send_cancel = !never_left;
+  prv_pump();
+}
+
+void msg_confirm(int id, bool yes) {
+  s_confirm_id = id;
+  s_send_confirm = yes;
   prv_pump();
 }
 

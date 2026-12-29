@@ -1,5 +1,6 @@
 const http = require('./http');
 const link = require('./link');
+const plugins = require('./plugins');
 const providers = require('./providers');
 const anthropic = require('./anthropic');
 const openai = require('./openai');
@@ -208,7 +209,8 @@ function state() {
     lang: stored.lang,
     about: stored.about,
     search: stored.search,
-    following: following()
+    following: following(),
+    plugins: plugins.names()
   };
 }
 

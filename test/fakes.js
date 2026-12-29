@@ -22,6 +22,8 @@ function boot(options) {
     server: setup.server || (() => 'error'),
     // Returns the KIND of the CLOCK_RESULT for a clock message, or null to stay silent.
     clock: () => 0,
+    // Returns the KIND of the CONFIRM_RESULT, or null to stay silent.
+    confirm: () => 1,
     acknowledge: () => true
   };
   const listeners = {};
@@ -78,6 +80,11 @@ function boot(options) {
       Promise.resolve().then(() => {
         if (!phone.acknowledge(message)) return fail({});
         ok({});
+        if (message.OP === 16) {
+          const answer = phone.confirm(message);
+          if (answer !== null) phone.emit('appmessage', { payload: { OP: 5, SEQ: message.SEQ, ID: message.ID, KIND: answer } });
+          return undefined;
+        }
         if (message.OP !== 14 && message.OP !== 15) return undefined;
         const result = phone.clock(message);
         if (result !== null) phone.emit('appmessage', { payload: { OP: 3, SEQ: message.SEQ, KIND: result } });
@@ -87,6 +94,26 @@ function boot(options) {
   };
   if (setup.follow) {
     global.Pebble.subscribeToSource = (subscription) => { phone.subscription = subscription; };
+  }
+  if (setup.plugins) {
+    Object.assign(phone, { subscribed: [], open: 0, invoked: [] });
+    global.Pebble.enumeratePlugins = () => setup.plugins;
+    // setup.sources maps "category/item" to its instances, or to a function that gets the
+    // subscription and answers it itself.
+    global.Pebble.subscribeToSource = (subscription) => {
+      const name = `${subscription.category}/${subscription.item}`;
+      if (name === 'watch/text_setting') return { unsubscribe: () => {} };
+      phone.subscribed.push(subscription);
+      phone.open += 1;
+      const source = (setup.sources || {})[name];
+      if (typeof source === 'function') source(subscription);
+      else Promise.resolve().then(() => subscription.onData({ instances: source }));
+      return { unsubscribe: () => { phone.open -= 1; } };
+    };
+    global.Pebble.invokeAction = (request) => {
+      phone.invoked.push(request);
+      return Promise.resolve(setup.invoke ? setup.invoke(request, phone.invoked.length) : { ok: true });
+    };
   }
   if (setup.permission) global.Pebble.permissions = { query: (name) => setup.permission(name) };
 

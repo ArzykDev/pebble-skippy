@@ -2,6 +2,10 @@ const http = require('./http');
 const link = require('./link');
 const settings = require('./settings');
 const calc = require('./calc');
+const calendar = require('./calendar');
+const dates = require('./dates');
+const plugins = require('./plugins');
+const weather = require('./weather');
 
 const HOUR_MS = 3600 * 1000;
 const MAX_TIMER_S = 24 * 3600;
@@ -17,16 +21,12 @@ const TEXTS = {
     timer: 'Timer',
     alarm: 'Alarm',
     reminder: 'Reminder',
-    tomorrow: 'tomorrow',
-    days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
     rate: 'Getting the rate'
   },
   cs: {
     timer: 'Časovač',
     alarm: 'Budík',
     reminder: 'Připomínka',
-    tomorrow: 'zítra',
-    days: ['neděle', 'pondělí', 'úterý', 'středa', 'čtvrtek', 'pátek', 'sobota'],
     rate: 'Zjišťuju kurz'
   }
 };
@@ -105,12 +105,6 @@ const definitions = [
   }
 ];
 
-const pad = (number) => (number < 10 ? `0${number}` : String(number));
-
-const localDay = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-
-const localTime = (date) => `${localDay(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-
 function optionalText(args, name) {
   const value = args[name];
   if (value === undefined || value === null) return '';
@@ -139,7 +133,7 @@ function setTimer(args, ctx) {
   const label = optionalText(args, 'label');
   const when = Math.floor(Date.now() / 1000) + seconds;
   return onWatch(ctx, { OP: link.OP.CLOCK_ADD, KIND: TIMER, WHEN: when, DURATION: seconds, TEXT: label }).then(() => ({
-    content: `Timer set for ${seconds} s, it rings at ${localTime(new Date(when * 1000))}.`,
+    content: `Timer set for ${seconds} s, it rings at ${dates.localTime(new Date(when * 1000))}.`,
     card: { CARD: CARD.COUNTDOWN, CAPTION: label || TEXTS[ctx.lang].timer, WHEN: when }
   }));
 }
@@ -149,36 +143,25 @@ function parseLocal(text) {
   if (!match) throw new Error('at must look like 2026-01-31T07:30, local time without an offset.');
   const date = new Date(Number(match[1]), match[2] - 1, Number(match[3]), Number(match[4]), Number(match[5]));
   // Date rolls 31 February, or an hour skipped by summer time, over to something else.
-  if (localTime(date) !== text.slice(0, 16)) throw new Error('at is not a time that exists.');
+  if (dates.localTime(date) !== text.slice(0, 16)) throw new Error('at is not a time that exists.');
   return date;
-}
-
-// Empty for today.
-function dayName(date, lang) {
-  const now = new Date();
-  const midnight = (day) => new Date(day.getFullYear(), day.getMonth(), day.getDate());
-  const days = Math.round((midnight(date) - midnight(now)) / (24 * HOUR_MS));
-  if (days === 0) return '';
-  if (days === 1) return TEXTS[lang].tomorrow;
-  if (days < 7) return TEXTS[lang].days[date.getDay()];
-  return lang === 'cs' ? `${date.getDate()}. ${date.getMonth() + 1}.` : localDay(date);
 }
 
 function setAlarm(args, ctx) {
   const date = parseLocal(args.at);
   if (typeof args.reminder !== 'boolean') throw new Error('reminder must be true or false.');
   const now = Date.now();
-  if (date <= now) throw new Error(`at has already passed, it is ${localTime(new Date())} now.`);
+  if (date <= now) throw new Error(`at has already passed, it is ${dates.localTime(new Date())} now.`);
   if (date - now > MAX_ALARM_DAYS * 24 * HOUR_MS) throw new Error('at must be within a year.');
   const label = optionalText(args, 'label');
   const kind = args.reminder ? 'reminder' : 'alarm';
   return onWatch(ctx, { OP: link.OP.CLOCK_ADD, KIND: KINDS[kind], WHEN: date / 1000, TEXT: label }).then(() => ({
-    content: `${kind} set for ${TEXTS.en.days[date.getDay()]} ${localTime(date)}.`,
+    content: `${kind} set for ${dates.weekday(date, 'en')} ${dates.localTime(date)}.`,
     card: {
       CARD: CARD.VALUE,
       CAPTION: label || TEXTS[ctx.lang][kind],
-      VALUE: `${date.getHours()}:${pad(date.getMinutes())}`,
-      UNIT: dayName(date, ctx.lang)
+      VALUE: dates.clockTime(date),
+      UNIT: dates.dayName(date, ctx.lang)
     }
   }));
 }
@@ -271,18 +254,33 @@ const HANDLERS = {
   calculate: calculate
 };
 
-// ctx: {lang, signal, status(text, detail, icon), clock(message) -> Promise of a CLOCK_RESULT kind}.
-// Resolves with {content, isError, card}; card holds fields of an ANSWER message. Only rejects
-// when the question was cancelled.
-function run(name, args, ctx) {
+// What the model can use right now: {name, description, schema, run(args, ctx)}.
+function list() {
+  const own = definitions.map((definition) => Object.assign({ run: HANDLERS[definition.name] }, definition));
+  try {
+    return own.concat([weather, calendar].filter((tool) => plugins.provider(tool.source)), plugins.tools());
+  } catch (error) {
+    // Somebody else's manifest must not take the timers down with it.
+    console.log(`Plugins not available: ${error.message}`);
+    return own;
+  }
+}
+
+// ctx: {lang, signal, status(text, detail, icon), clock(message) -> Promise of a CLOCK_RESULT kind,
+// confirm(question, detail) -> Promise of true, false or null without an answer, acting() before
+// something is done that must not be done twice}.
+// Resolves with {content, isError, card}; card holds fields of an ANSWER message.
+// Only rejects when the question was cancelled.
+function run(offered, name, args, ctx) {
   return new Promise((resolve) => {
-    if (!Object.prototype.hasOwnProperty.call(HANDLERS, name)) throw new Error(`There is no tool ${name}.`);
+    const tool = offered.find((candidate) => candidate.name === name);
+    if (!tool) throw new Error(`There is no tool ${name}.`);
     if (!args || typeof args !== 'object') throw new Error('The arguments must be an object.');
-    resolve(HANDLERS[name](args, ctx));
+    resolve(tool.run(args, ctx));
   }).catch((error) => {
     if (ctx.signal.reason) throw ctx.signal.reason;
     return { content: error.message, isError: true };
   });
 }
 
-module.exports = { definitions, run, localTime, pad };
+module.exports = { list, run };

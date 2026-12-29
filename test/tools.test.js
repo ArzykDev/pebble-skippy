@@ -25,7 +25,8 @@ function context(phone, lang) {
 function setup(t, options) {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const phone = boot(options);
-  const { run } = phone.load('tools.js');
+  const tools = phone.load('tools.js');
+  const run = (name, args, ctx) => tools.run(tools.list(), name, args, ctx);
   return { phone, run };
 }
 

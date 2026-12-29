@@ -1,6 +1,6 @@
 const OP = {
-  ASK: 1, CANCEL: 2, CLOCK_RESULT: 3, CLOCKS: 4,
-  SETTINGS: 10, STATUS: 11, ANSWER: 12, ERROR: 13, CLOCK_ADD: 14, CLOCK_REMOVE: 15
+  ASK: 1, CANCEL: 2, CLOCK_RESULT: 3, CLOCKS: 4, CONFIRM_RESULT: 5,
+  SETTINGS: 10, STATUS: 11, ANSWER: 12, ERROR: 13, CLOCK_ADD: 14, CLOCK_REMOVE: 15, CONFIRM: 16
 };
 
 // Bytes of UTF-8 the watch has room for.
@@ -8,7 +8,8 @@ const LIMITS = {
   [OP.STATUS]: { TEXT: 40, DETAIL: 40 },
   [OP.ANSWER]: { TEXT: 1000, CAPTION: 40, VALUE: 20, UNIT: 16 },
   [OP.ERROR]: { TEXT: 100 },
-  [OP.CLOCK_ADD]: { TEXT: 45 }
+  [OP.CLOCK_ADD]: { TEXT: 45 },
+  [OP.CONFIRM]: { TEXT: 40, DETAIL: 160 }
 };
 
 // The phone gives up on an acknowledgement after 10 s, so this only fires if it never answers.

@@ -339,6 +339,7 @@ test('OpenRouter: search is dropped after a 400, unknown fields in tool calls su
 test('OpenAI and Gemini get the fields their models need', async () => {
   const bodyFor = async (provider, model) => {
     const phone = boot({
+      plugins: [{ uuid: 'p', name: 'Phone', sources: [], actions: [{ name: 'ring', description: 'Ring.' }] }],
       server: () => chat({ content: 'OK' }),
       store: { keys: { [provider]: KEY }, settings: { provider, models: { [provider]: model } } }
     });
@@ -351,6 +352,19 @@ test('OpenAI and Gemini get the fields their models need', async () => {
   const gemini = await bodyFor('gemini');
   assert.deepStrictEqual([gemini.model, 'reasoning_effort' in gemini, gemini.max_tokens > 0], ['gemini-3.5-flash-lite', false, true]);
   assert.ok(!gemini.tools.some((tool) => tool.type !== 'function'));
+  const ring = (body) => body.tools.find((tool) => tool.function.name === 'phone__ring').function;
+  assert.ok(!('parameters' in ring(gemini)), 'Gemini refuses an object without properties');
+  assert.deepStrictEqual(ring(luna).parameters.properties, {});
+});
+
+test('a call that is made again after it was refused is run', async () => {
+  const again = (id) => claude('tool_use', [use(id, 'calculate', { expression: '1+1' })]);
+  const phone = bootClaude(script(again('a'), again('b'), again('c'), claude('end_turn', [text('Dva.')])));
+  await phone.ask('kolik je 1+1');
+  assert.deepStrictEqual(
+    phone.requests[3].body.messages.filter((message) => Array.isArray(message.content) && message.content[0].type === 'tool_result').map((message) => message.content[0].is_error),
+    [undefined, true, undefined]
+  );
 });
 
 test('Markdown and citations are taken out of the answer', () => {
