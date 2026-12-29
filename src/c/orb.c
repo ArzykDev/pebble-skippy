@@ -1,7 +1,10 @@
 #include "orb.h"
 #include "app.h"
 
-#define FRAME_MS PBL_IF_COLOR_ELSE(33, 66)  // drawing one takes about 35 ms on flint
+#define FRAME_MS PBL_IF_COLOR_ELSE(33, 66)
+// The system packs the voice only while the app rests. On a Time 2, 26 ms of drawing in every frame lost half of
+// the sound and 15 ms lost none, so this leaves room. shortcut: a guess on flint, measure it on a real one.
+#define LISTEN_MS PBL_IF_COLOR_ELSE(66, 133)
 #define TRANSITION_S 0.38f
 #define IDLE_S 5  // a still orb after this saves the battery
 #define TAU 6.2831853f
@@ -224,6 +227,7 @@ static void prv_draw_sphere(GContext *ctx, Place o, float p) {
 #define STONE_POINTS 36
 #define RING_POINTS 28
 #define HOP_S 1.9f
+#define RIM 1.7f
 
 typedef struct { float x, y, scale, turn, squash; } Stone;
 
@@ -256,6 +260,7 @@ static Stone prv_stone(OrbState state, float t) {
   }
 }
 
+// A wide ring is three thin ones: a wide line takes nine times as long to draw as a thin one.
 static void prv_ripple(GContext *ctx, float x, float y, float r, float width) {
   static GPoint points[RING_POINTS];
   for (int i = 0; i < RING_POINTS; i++) {
@@ -263,8 +268,12 @@ static void prv_ripple(GContext *ctx, float x, float y, float r, float width) {
     points[i] = GPoint(prv_round(x + prv_cos(a) * r), prv_round(y + prv_sin(a) * r * .3f));
   }
   GPath path = { .num_points = RING_POINTS, .points = points };
-  prv_stroke(ctx, g_theme.accent, width);
-  gpath_draw_outline(ctx, &path);
+  prv_stroke(ctx, g_theme.accent, 1);
+  int rings = width < 2 ? 1 : 3;
+  for (int i = 0; i < rings; i++) {
+    path.offset.y = i - rings / 2;
+    gpath_draw_outline(ctx, &path);
+  }
 }
 
 static void prv_ripples(GContext *ctx, Place o, float water) {
@@ -313,7 +322,7 @@ static void prv_draw_stone(GContext *ctx, Place o, float p) {
   if (p > .35f && !sunk) prv_ripples(ctx, o, water);
 
   // Static because flint's 2 KB stack is too small for them and the path drawing below.
-  static GPoint body[STONE_POINTS], shade[STONE_POINTS * 2];
+  static GPoint rim[STONE_POINTS], body[STONE_POINTS], shade[STONE_POINTS * 2];
   static float edge_x[STONE_POINTS];
   int edge = 0;
   for (int i = 0; i < STONE_POINTS; i++) {
@@ -323,6 +332,9 @@ static void prv_draw_stone(GContext *ctx, Place o, float p) {
     float r = 1 + .05f * prv_sin(th * 2 + .7f) + .035f * prv_cos(th * 3 + .4f);
     float x = (prv_cos(th) * r * 44 / squash + wobble) * s;
     float y = (prv_sin(th) * r * 30 * squash + wobble * .6f - prv_cos(th) * 2.5f) * s;
+    rim[i] = prv_at(&f, x + prv_cos(th) * RIM, y + prv_sin(th) * RIM);
+    x -= prv_cos(th) * RIM;
+    y -= prv_sin(th) * RIM;
     body[i] = prv_at(&f, x, y);
     float u = (x / s - 4) / 52;
     if (y > (34 * squash - 20 + 14 * u * u) * s) {
@@ -336,7 +348,11 @@ static void prv_draw_stone(GContext *ctx, Place o, float p) {
     shade[n++] = prv_at(&f, edge_x[i], (34 * squash - 20 + 14 * u * u) * s);
   }
 
-  GPath path = { .num_points = STONE_POINTS, .points = body };
+  // The outline is a larger shape underneath: a wide line takes five times as long to draw.
+  GPath path = { .num_points = STONE_POINTS, .points = rim };
+  graphics_context_set_fill_color(ctx, g_theme.fg);
+  gpath_draw_filled(ctx, &path);
+  path.points = body;
 #ifdef PBL_COLOR
   GColor fill = sunk ? GColorLightGray : g_theme.accent, low = sunk ? GColorDarkGray : g_theme.accent_dark;
 #else
@@ -349,25 +365,22 @@ static void prv_draw_stone(GContext *ctx, Place o, float p) {
     graphics_context_set_fill_color(ctx, low);
     gpath_draw_filled(ctx, &lower);
   }
-  prv_stroke(ctx, g_theme.fg, s > .5f ? 3 : 2);
-  gpath_draw_outline(ctx, &path);
-
   if (s > .3f) {
     GPoint shine[6];
     for (int i = 0; i < 6; i++) {
       float th = TAU * (.56f + .03f * i);
       shine[i] = prv_at(&f, prv_cos(th) * 32 * s, (prv_sin(th) * 19 * squash - 1) * s);
     }
-    GPath line = { .num_points = 6, .points = shine };
+    GPath light = { .num_points = 6, .points = shine };
     prv_stroke(ctx, PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack), PBL_IF_COLOR_ELSE(4 * s, 1));
-    gpath_draw_outline_open(ctx, &line);
+    gpath_draw_outline_open(ctx, &light);
   }
   if (s_state == ORB_ACTING && p > .4f) prv_icon(ctx, f.x, f.y - s);
   if (sunk) {
     // Water hides what is under the surface.
-    int line = prv_round(water - 4 * o.k), wide = prv_round(62 * o.k);
+    int top = prv_round(water - 4 * o.k), wide = prv_round(62 * o.k);
     graphics_context_set_fill_color(ctx, g_theme.bg);
-    graphics_fill_rect(ctx, GRect(prv_round(o.x) - wide, line, 2 * wide, prv_round(40 * o.k)), 0, GCornerNone);
+    graphics_fill_rect(ctx, GRect(prv_round(o.x) - wide, top, 2 * wide, prv_round(40 * o.k)), 0, GCornerNone);
     prv_ripples(ctx, o, water);
   }
 }
@@ -384,20 +397,24 @@ void orb_draw(GContext *ctx) {
   graphics_context_set_stroke_width(ctx, 1);
 }
 
+static int prv_frame_ms(void) {
+  return s_state == ORB_LISTENING ? LISTEN_MS : FRAME_MS;
+}
+
 static void prv_frame(void *context) {
   s_timer = NULL;
   // A window of the system may have come up over ours, which nobody reports.
   if (s_layer && layer_get_window(s_layer) != window_stack_get_top_window()) s_layer = NULL;
   if (!s_layer) return;
-  s_t += FRAME_MS / 1000.0f;
+  s_t += prv_frame_ms() / 1000.0f;
   layer_mark_dirty(s_layer);
   bool still = s_state == ORB_IDLE || s_state == ORB_ANSWERING || s_state == ORB_ERROR;
   if (still && s_t - s_since > IDLE_S) return;
-  s_timer = app_timer_register(FRAME_MS, prv_frame, NULL);
+  s_timer = app_timer_register(prv_frame_ms(), prv_frame, NULL);
 }
 
 static void prv_run(void) {
-  if (s_layer && !s_timer) s_timer = app_timer_register(FRAME_MS, prv_frame, NULL);
+  if (s_layer && !s_timer) s_timer = app_timer_register(prv_frame_ms(), prv_frame, NULL);
 }
 
 void orb_set(OrbState state, GPoint center, int percent) {
