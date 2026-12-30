@@ -123,6 +123,8 @@ function ask(question, config, send) {
   let card = null;
   let acted = false;
   let searching = false;
+  // Whether the watch shows a request to the user, which must not stay there once it is over.
+  let asking = false;
   const offered = tools.list();
 
   const say = (message) => send(Object.assign({ SEQ: question.seq }, message));
@@ -138,7 +140,10 @@ function ask(question, config, send) {
   const ctx = {
     lang: config.lang,
     signal: signal,
-    status: (text, detail, icon) => say({ OP: link.OP.STATUS, KIND: 2, ICON: icon, TEXT: text, DETAIL: detail }),
+    status: (text, detail, icon, isRequest) => {
+      asking = !!isRequest;
+      say({ OP: link.OP.STATUS, KIND: 2, ICON: icon, TEXT: text, DETAIL: detail });
+    },
     // shortcut: CLOCK_RESULT does not say which message it answers, so one that comes after the
     // time-out is taken for the next one; give clock messages a number if that ever shows.
     clock: (message) => http.bounded(signal, CLOCK_MS, (resolve) => {
@@ -154,6 +159,7 @@ function ask(question, config, send) {
       confirmId += 1;
       const id = confirmId;
       confirmResult = (answered, yes) => { if (answered === id) resolve(yes); };
+      asking = true;
       say({ OP: link.OP.CONFIRM, ID: id, TEXT: text, DETAIL: link.shorten(detail, 160) });
     }).catch((error) => {
       if (signal.reason) throw error;
@@ -202,7 +208,9 @@ function ask(question, config, send) {
         config.adapter.addResults(conversation, results);
         const { final } = results[0];
         if (final !== undefined) return { done: true, text: final };
-        sayThinking();
+        // What a tool did stays until there is something new: most are so quick that it would only flash.
+        if (asking) sayThinking();
+        asking = false;
         return round(conversation, number + 1);
       });
     });

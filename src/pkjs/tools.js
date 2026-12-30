@@ -277,7 +277,7 @@ function list() {
   return all.slice(0, MAX_TOOLS);
 }
 
-// ctx: {lang, signal, status(text, detail, icon), clock(message) -> Promise of a CLOCK_RESULT kind,
+// ctx: {lang, signal, status(text, detail, icon, isRequest), clock(message) -> Promise of a CLOCK_RESULT kind,
 // confirm(question, detail) -> Promise of true, false or null without an answer, acting() before
 // something is done that must not be done twice}.
 // Resolves with {content, isError, card, final}; card holds fields of an ANSWER message, and final

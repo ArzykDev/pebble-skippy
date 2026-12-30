@@ -419,9 +419,14 @@ test('through the watch: confirm, act, and a list before the text', async () => 
   const options = { plugins: [HOME], server: (request, number) => script[(number - 1) % 2], store: { keys: { anthropic: 'k' }, settings: { search: false, lang: 'cs' } } };
   const phone = boot(options);
   const sent = await phone.ask('odemkni vchod');
-  assert.deepStrictEqual(sent.map((message) => message.OP), [11, 16, 11, 11, 12]);
+  // The tool stays on the watch until the answer, but nothing the user was asked does.
+  const shown = (messages) => messages.map((message) => (message.OP === 11 ? message.TEXT : message.OP));
+  assert.deepStrictEqual(shown(sent), ['', 16, 'Home Assistant', 12]);
   assert.deepStrictEqual([sent[1].ID, sent[1].TEXT, sent[1].DETAIL], [1, 'Odemknout?', 'Home Assistant\nVchod']);
   assert.strictEqual(phone.invoked.length, 1);
+
+  phone.confirm = () => 0;
+  assert.deepStrictEqual(shown(await phone.ask('odemkni vchod')), ['', 16, '', 12]);
 
   // An answer to another question must not open the door.
   phone.confirm = () => null;
@@ -430,4 +435,10 @@ test('through the watch: confirm, act, and a list before the text', async () => 
   await phone.settle();
   assert.strictEqual(phone.invoked.length, 1);
   phone.cancel();
+
+  const asking = boot(Object.assign({}, options, {
+    permission: () => Promise.resolve('prompt'),
+    server: (request, number) => [claude('tool_use', [use('a', 'home_assistant__set_on', { on: true, name: 'Lampa' })]), script[1]][number - 1]
+  }));
+  assert.deepStrictEqual(shown(await asking.ask('rozsviť lampu')), ['', 'Home Assistant', 16, 'Povol to v telefonu', '', 12]);
 });

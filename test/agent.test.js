@@ -28,10 +28,10 @@ test('Claude: a question that runs a tool', async () => {
     claude('end_turn', [thinking, text('**Hotovo**, '), text('zazvoním.')])
   ));
   const sent = await phone.ask('nastav časovač na čaj', '3\t2\t1798700400\tvstávat\n4\t1\t17987');
-  assert.deepStrictEqual(ops(sent), [11, 14, 12, 11, 12]);
+  assert.deepStrictEqual(ops(sent), [11, 14, 12, 12]);
   assert.strictEqual(sent[2].MORE, 1);
   assert.strictEqual(sent[2].CARD, 2);
-  assert.deepStrictEqual([sent[4].MORE, sent[4].TEXT, sent[4].CARD, sent[4].WHEN], [0, 'Hotovo, zazvoním.', 2, sent[1].WHEN]);
+  assert.deepStrictEqual([sent[3].MORE, sent[3].TEXT, sent[3].CARD, sent[3].WHEN], [0, 'Hotovo, zazvoním.', 2, sent[1].WHEN]);
 
   const [first, second] = phone.requests;
   assert.strictEqual(first.url, 'https://api.anthropic.com/v1/messages');
@@ -286,7 +286,7 @@ test('a failure after something was done keeps the card instead of an ERROR', as
   const broken = { status: 529, body: { error: { message: 'Overloaded' } } };
   let phone = bootClaude(script(claude('tool_use', [use('t1', 'set_timer', { seconds: 60 })]), broken));
   let sent = await phone.ask('časovač na minutu');
-  assert.deepStrictEqual(ops(sent), [11, 14, 12, 11, 12]);
+  assert.deepStrictEqual(ops(sent), [11, 14, 12, 12]);
   assert.deepStrictEqual([last(sent).MORE, last(sent).CARD], [0, 2]);
   assert.match(last(sent).TEXT, /did not arrive|nedorazil/);
   await phone.ask('a zruš ho');
@@ -366,9 +366,9 @@ test('OpenRouter: search is dropped after a 400, unknown fields in tool calls su
     ? { body: { date: '2026-12-29', rate: 24.514 } }
     : replies.shift()));
   const sent = await phone.ask('kolik je 50 eur');
-  assert.deepStrictEqual(ops(sent), [11, 11, 12, 11, 12]);
+  assert.deepStrictEqual(ops(sent), [11, 11, 12, 12]);
   assert.deepStrictEqual([sent[1].KIND, sent[1].ICON, sent[1].DETAIL], [2, 1, 'frankfurter.dev']);
-  assert.deepStrictEqual([sent[4].TEXT, sent[4].VALUE, sent[4].UNIT], ['Něco přes tisíc.', '1,226', 'CZK']);
+  assert.deepStrictEqual([sent[3].TEXT, sent[3].VALUE, sent[3].UNIT], ['Něco přes tisíc.', '1,226', 'CZK']);
 
   const models = phone.requests.filter((request) => /openrouter/.test(request.url));
   assert.strictEqual(models[0].headers.Authorization, `Bearer ${KEY}`);

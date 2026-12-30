@@ -152,7 +152,7 @@ function read(source, plugin, properties, ctx) {
   return permissionState(needed).then((state) => {
     if (state === 'denied') throw notAllowed(answering);
     const asking = state === 'prompt';
-    if (asking) ctx.status(TEXTS[ctx.lang].allow, answering.name, 0);
+    if (asking) ctx.status(TEXTS[ctx.lang].allow, answering.name, 0, true);
     return http.bounded(ctx.signal, asking ? ALLOW_MS : READ_MS, (resolve, reject) => {
       subscription = Pebble.subscribeToSource({
         category: category,
@@ -373,13 +373,13 @@ function invoke(plugin, action, args, ctx) {
     // calls it denied for its own, so it counts only when the first is not what is missing.
     return permissionState(needed).then((state) => (state === 'granted' ? permissionState([`${plugin.uuid}:InvokeAction`]) : state)).then((state) => {
       if (state !== 'prompt' || Date.now() > until) throw notAllowed(plugin);
-      ctx.status(TEXTS[ctx.lang].allow, plugin.name, 0);
+      ctx.status(TEXTS[ctx.lang].allow, plugin.name, 0, true);
       return http.bounded(ctx.signal, RUN_MS, (resolve) => { setTimeout(resolve, 1000); }).then(attempt);
     });
   });
   return permissionState(needed).then((state) => {
     if (state === 'denied') throw notAllowed(plugin);
-    if (state === 'prompt') ctx.status(TEXTS[ctx.lang].allow, plugin.name, 0);
+    if (state === 'prompt') ctx.status(TEXTS[ctx.lang].allow, plugin.name, 0, true);
     else announce(plugin, args, ctx);
     return attempt();
   }).then((result) => {

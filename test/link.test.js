@@ -23,6 +23,25 @@ test('shorten ends after a whole word', () => {
   assert.strictEqual(shorten(`ids ["${'x'.repeat(50)}`, 45).length, 43, 'a long list without spaces is not dropped as a whole');
 });
 
+test('characters the watch lacks are replaced by some that say the same', async () => {
+  const phone = boot();
+  await phone.settle();
+  const { send } = phone.load('link.js');
+  const show = async (text) => {
+    phone.sent.length = 0;
+    send({ OP: 12, TEXT: text });
+    await phone.settle();
+    return phone.sent[0].TEXT;
+  };
+  const same = 'Příliš „žluťoučký“ kůň – 20 °C, 5 m², ½ €, 3 ≈ π…\n8:00\tČaj\t√2 😀👍🏽 Привет 日本';
+  assert.strictEqual(await show(same), same);
+  const others = {
+    '1× rohlík': '1x rohlík', 'c\u030caj': 'čaj', '1\u202f234\u2009Kč': '1\xa0234 Kč', 'Wi\u2011Fi\u200b': 'Wi-Fi', '✓ Brno ➜ Praha ↑ 5': '✔ Brno → Praha ⬆ 5', 'CO₂': 'CO2',
+    '10⁻⁶ a 10²⁴': '10^−6 a 10^24', '1⅓ hrnku': '1 1⁄3 hrnku', '20 ℃': '20 °C', '5 \u03bcg, 2 k\u03a9': '5 \xb5g, 2 k\u2126', '𝗧𝘂𝗰𝗻𝗲': 'Tucne'
+  };
+  for (const text of Object.keys(others)) assert.strictEqual(await show(text), others[text]);
+});
+
 test('messages go one at a time, with limits and integers', async () => {
   const phone = boot();
   await phone.settle();

@@ -86,7 +86,9 @@ There is no server of ours.
    the plugin cannot do. Sign-in with a token or headers.
 4. **0.4** recording starts without a delay, and the stone takes less work to
    draw. An own listening screen was tried and taken out again in **0.4.2**.
-5. **0.5** sign-in through the browser for MCP servers.
+5. **0.5** sign-in through the browser for MCP servers, in use with Rohlík and Todoist.
+   **0.5.1** no more boxes for characters the watch lacks, and a calmer screen while
+   tools run.
 
 Before publishing: Google's terms allow only its paid Gemini service in apps
 offered in the EEA, and the settings page mentions the free tier.
@@ -109,7 +111,10 @@ an error it asks the same question again where that can help.
 AppMessage dictionaries, one message at a time, each queued until the previous
 one was acknowledged. `OP` says what it is. `SEQ` is the question's number; the
 watch raises it for each question and both sides drop messages for an old one.
-All strings are UTF-8.
+All strings are UTF-8. The watch's text fonts have Latin letters and few signs, not even
+`×`, so `link.js` replaces what they lack by something that says the same (`1x`,
+`CO2`, `°C`). Emoji and other scripts go through unchanged: the system has fonts of
+their own for emoji, and a language pack may bring a script.
 
 Watch to phone:
 
@@ -141,6 +146,9 @@ Phone to watch:
   before the JavaScript runs are lost.
 - The watch answers each CLOCK_ADD and CLOCK_REMOVE with one CLOCK_RESULT; the
   phone sends one at a time and waits for it (5 s).
+- STATUS 2 stays until something new arrives, also while the model thinks about what
+  the tool returned. Most tools are so quick that their name would only flash. After a
+  request to the user (allow it on the phone, yes or no) STATUS 1 takes it away.
 - ANSWER comes with `MORE` for each card, as soon as a tool produced it, and
   once more with the finished text and the last card.
 - The rows of a list are the first lines of `TEXT`: `left<TAB>name`, or
