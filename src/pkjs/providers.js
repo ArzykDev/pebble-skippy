@@ -9,7 +9,7 @@ const list = [
     baseUrl: 'https://api.anthropic.com/v1',
     defaultModel: 'claude-opus-5-6',
     suggestions: [
-      { id: 'claude-opus-5-6', note: 'smartest' },
+      { id: 'claude-opus-5-6', note: 'smartest, costs the most' },
       { id: 'claude-sonnet-5-6', note: 'balanced' },
       { id: 'claude-haiku-5-5', note: 'fastest and cheapest' }
     ],
@@ -42,7 +42,7 @@ const list = [
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     defaultModel: 'gemini-3.5-flash-lite',
     suggestions: [
-      { id: 'gemini-3.5-flash-lite', note: 'fastest, has a free tier' },
+      { id: 'gemini-3.5-flash-lite', note: 'fastest, needs a key with billing' },
       { id: 'gemini-3.8-flash', note: 'smarter' }
     ],
     keyUrl: 'https://aistudio.google.com/apikey',

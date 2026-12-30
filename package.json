@@ -1,7 +1,7 @@
 {
   "name": "skippy",
   "author": "Arzyk",
-  "version": "0.6.1",
+  "version": "1.0.0",
   "license": "MIT",
   "keywords": [
     "pebble-app"
@@ -9,7 +9,7 @@
   "private": true,
   "dependencies": {},
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js"
   },
   "pebble": {
     "displayName": "Skippy",
@@ -105,6 +105,11 @@
         "required": false
       },
       {
+        "name": "Notifications",
+        "reason": "To tell you what your notifications say, on Android",
+        "required": false
+      },
+      {
         "name": "FindMyPhone",
         "reason": "To make your phone ring",
         "required": false
@@ -163,7 +168,8 @@
       "UNIT",
       "WHEN",
       "DURATION",
-      "ID"
+      "ID",
+      "HOURS12"
     ],
     "resources": {
       "media": [

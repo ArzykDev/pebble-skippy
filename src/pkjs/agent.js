@@ -9,6 +9,9 @@ const CONFIRM_MS = 30 * 1000;
 const FOLLOW_UP_MS = 5 * 60 * 1000;
 const MAX_QUESTIONS = 20;
 const MAX_ROUNDS = 8;
+// Characters from tools for one question: all of them are sent, and paid for, again with each step.
+const MAX_READ = 100000;
+const LEFT_OUT = '\nThe rest is left out, because too much was read for one question. Answer with what you have.';
 
 // Under a card, or after something was done, when the model fails before its last word.
 const CUT_SHORT = {
@@ -34,8 +37,13 @@ const SYSTEM = [
   'Each question starts with context from the watch: the current local time and the timers, alarms and reminders set there. When none are listed, nothing is set now, whatever earlier messages say. It is only for you, the user did not say it. Answer just what was asked and do not bring up the rest of the context.'
 ].join('\n');
 
-function systemPrompt(about) {
-  return about ? `${SYSTEM}\n\nInformation from the user about themselves:\n${about}` : SYSTEM;
+const NO_SEARCH = 'You have no web search. When the answer depends on recent events and no tool can tell you, say that you cannot check it instead of answering from memory.';
+
+function systemPrompt(config) {
+  return [
+    config.search ? SYSTEM : `${SYSTEM}\n${NO_SEARCH}`,
+    config.about && `Information from the user about themselves:\n${config.about}`
+  ].filter(Boolean).join('\n\n');
 }
 
 function clockLine(line, now) {
@@ -62,7 +70,7 @@ function userMessage(question, now) {
   return [
     '[Context]',
     `Now: ${dates.weekday(now, 'en')} ${dates.localTime(now)} (${[utc, zoneName()].filter(Boolean).join(', ')})`,
-  ].concat(clocks.length ? ['Set on the watch:'].concat(clocks) : [], '[Question]', question.text).join('\n');
+  ].concat(question.hours12 ? 'Write times of day like 2:30 PM.' : [], clocks.length ? ['Set on the watch:'].concat(clocks) : [], '[Question]', question.text).join('\n');
 }
 
 // The watch shows plain text.
@@ -97,7 +105,7 @@ let current;
 // A copy to work on, so that a question that fails or is cancelled leaves no trace.
 function openConversation(config, offered) {
   if (current === undefined) current = storage.read('conversation');
-  const system = systemPrompt(config.about);
+  const system = systemPrompt(config);
   const signature = JSON.stringify([config.provider.id, config.baseUrl, config.model, config.search, offered]);
   const goesOn = current && current.signature === signature && current.system === system &&
     Date.now() - current.at < FOLLOW_UP_MS && current.questions < MAX_QUESTIONS;
@@ -112,7 +120,7 @@ function keepConversation(conversation) {
   storage.write('conversation', conversation);
 }
 
-// Answers one question {seq, text, clocks} through `send`. `done` resolves when the final answer
+// Answers one question {seq, text, clocks, hours12} through `send`. `done` resolves when the final answer
 // is out and rejects with the failure (or the reason given to cancel) otherwise.
 function ask(question, config, send) {
   const signal = new http.Signal();
@@ -124,6 +132,7 @@ function ask(question, config, send) {
   let card = null;
   let acted = false;
   let searching = false;
+  let read = 0;
   // Whether the watch shows a request to the user, which must not stay there once it is over.
   let asking = false;
   const offered = tools.list();
@@ -140,6 +149,7 @@ function ask(question, config, send) {
 
   const ctx = {
     lang: config.lang,
+    hours12: question.hours12,
     signal: signal,
     status: (text, detail, icon, isRequest) => {
       asking = !!isRequest;
@@ -196,6 +206,8 @@ function ask(question, config, send) {
       card = result.card;
       sayAnswer('', true);
     }
+    if (read > MAX_READ && content.length > 1000) content = link.truncate(content, 1000) + LEFT_OUT;
+    read += content.length;
     return results.concat({ id: call.id, content: content, isError: !!result.isError, final: ends ? result.final : undefined });
   })), Promise.resolve([]));
 

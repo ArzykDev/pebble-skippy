@@ -163,7 +163,7 @@ test('a risky action waits for the watch', async (t) => {
   const { phone, ctx, run } = setup(t, { plugins: [HOME] });
   await run('home_assistant__unlock', { name: 'Vchod', code: 12 });
   await run('home_assistant__sendmessage', { text: 'Už jedu,\n\nHome Assistant', to: 'Petr' });
-  assert.deepStrictEqual(ctx.questions, [['Odemknout?', 'Home Assistant\n12, Vchod'], ['Odeslat?', 'Home Assistant\nPetr, Už jedu, Home Assistant']]);
+  assert.deepStrictEqual(ctx.questions, [['Odemknout?', 'Home Assistant\n12, Vchod'], ['Odeslat?', 'Home Assistant\nto: Petr, Už jedu, Home Assistant']]);
   assert.strictEqual(phone.invoked.length, 2);
   for (const answer of [false, null]) {
     ctx.answer = answer;
@@ -171,6 +171,18 @@ test('a risky action waits for the watch', async (t) => {
     assert.match(result.content, /^Not done/);
   }
   assert.deepStrictEqual([phone.invoked.length, ctx.started], [2, 2]);
+});
+
+test('the question says who gets it and how much before the rest', (t) => {
+  const { showArgs } = setup(t, {}).phone.load('plugins.js');
+  assert.strictEqual(showArgs({ subject: 'Později', text: 'Přijdu v pět.', to: [{ name: 'Jana Nováková', email: 'jana.novakova@firma.example' }] }),
+    'to: Jana Nováková, to: jana.novakova@firma.example, Později, Přijdu v pět.');
+  assert.strictEqual(showArgs({ to: ['jana@firma.example'], subject: 'Ahoj', inReplyTo: `<${'CAF6'.repeat(15)}@mail.example>` }).split(', ')[0], 'to: jana@firma.example');
+  assert.strictEqual(showArgs({ body: { Message: { subject: 'Ahoj', body: { content: 'Posílám ti smlouvu.' }, toRecipients: [{ emailAddress: { address: 'jana@firma.example' } }] } } }),
+    'to recipients: jana@firma.example, Ahoj, Posílám ti smlouvu.', 'however deep it is');
+  assert.strictEqual(showArgs({ transfers: [{ to: { name: 'Petr Dlouhý' }, amount: 50000 }, { to: { name: 'Jana' }, amount: 5 }] }), 'to: Petr Dlouhý, 50000, to: Jana, 5');
+  assert.strictEqual(showArgs({ from: { account: 'CZ11' }, to: { account: 'CZ22' }, amount: 500 }), 'from: CZ11, to: CZ22, 500');
+  assert.strictEqual(showArgs({ note: 'x', from: 'Běžný účet', to_account: 'Spořicí účet', amount: 5000 }), 'to account: Spořicí účet, 5000, x, from: Běžný účet');
 });
 
 test('opening a garage door or a gate waits for the watch, whatever it is meant by', async (t) => {
@@ -181,7 +193,8 @@ test('opening a garage door or a gate waits for the watch, whatever it is meant 
     device('switch.garaz', 'switch', 'Osvětlení garáže', 'Garáž'), device('switch.kavovar', 'switch', 'Kávovar', 'Kuchyň'),
     device('light.garaz', 'light', 'Garáž', 'Garáž')
   ];
-  const automations = [device('script.prijezd', 'script', 'Otevřít vrata a rozsvítit světla'), device('scene.kino', 'scene', 'Kino')];
+  const automations = [device('script.prijezd', 'script', 'Otevřít vrata a rozsvítit světla'), device('scene.kino', 'scene', 'Kino'),
+    device('automation.a1', 'automation', 'Odemknout domov'), device('script.a2', 'script', 'Vypnout alarm')];
   const HOUSE = Object.assign({}, HOME, {
     sources: [{ category: 'home', items: ['device', 'automation'], properties: { name: ['shortText'] } }],
     actions: ['set_on', 'toggle', 'run_automation', 'turn_on', 'activate_scene'].map((name) => ({ name: name }))
@@ -207,6 +220,8 @@ test('opening a garage door or a gate waits for the watch, whatever it is meant 
     [{ name: 'vrata' }, 'Otevřít? Garážová vrata', 'turn_on'],
     [{ name: 'Gate1' }, 'Spustit? Gate1', 'activate_scene'],
     [{ name: 'otevřít vrata script' }, 'Spustit? Otevřít vrata a rozsvítit světla', 'run_automation'],
+    [{ name: 'odemknout domov' }, 'Spustit? Odemknout domov', 'run_automation'],
+    [{ name: 'vypnout alarm' }, 'Spustit? Vypnout alarm', 'run_automation'],
     [{ on: true, name: 'Roleta' }, ''],
     [{ on: true, room: 'Obývák', type: 'blinds' }, ''],
     [{ on: true, name: 'Osvětlení garáže' }, ''],
@@ -334,7 +349,7 @@ test('weather: several days and a part of a day', async (t) => {
       hourly_condition_code: series(3600, 'longText', Array.from({ length: 48 }, (_, hour) => (hour < 24 ? 'sun' : hour === 44 ? 'heavy_snow' : 'light_snow')))
     }
   };
-  const { run } = setup(t, { plugins: [WEATHER], sources: { 'weather/location': [place] } });
+  const { run, ctx } = setup(t, { plugins: [WEATHER], sources: { 'weather/location': [place] } });
   const card = async (args) => (await run('get_weather', args)).card;
   assert.deepStrictEqual(await card({ day: '2026-12-30', last_day: '2026-12-31' }),
     { CARD: 4, CAPTION: 'Praha', ROWS: 'Středa\t3\t3°/-6°\nČtvrtek\t9\t5°/0°\n' });
@@ -356,6 +371,10 @@ test('weather: several days and a part of a day', async (t) => {
   assert.strictEqual(await told({}), 'The card has only the picture and temperature of now.');
   assert.match((await run('get_weather', { day: '2026-12-31', last_day: '2026-12-30' })).content, /last_day must not/);
   assert.match((await run('get_weather', { last_day: 'neděle' })).content, /last_day must be a date/);
+  ctx.hours12 = true;
+  assert.strictEqual((await card({ from_hour: 22, to_hour: 1 })).ROWS, '10PM\t1\t22°\n11PM\t1\t23°\n12AM\t6\t24°\n1AM\t6\t25°\n');
+  assert.strictEqual((await card({ day: '2026-12-30', from_hour: 8, to_hour: 12 })).ROWS, '8AM\t6\t32°\n10AM\t6\t34°\n12PM\t6\t36°\n', 'five do not fit');
+  assert.strictEqual((await card({ to_hour: 15 })).ROWS, '2PM\t1\t14°\n3PM\t1\t15°\n');
 });
 
 test('weather: a place far away has its own days and hours', async (t) => {
@@ -395,7 +414,7 @@ test('calendar: one day as a list, all-day events on their own day', async (t) =
     event('Zubař', seconds(2026, 11, 30, 9), seconds(2026, 11, 31)),
     event('Silvestr', seconds(2026, 11, 31, 18, 30), seconds(2027, 0, 1, 2))
   ];
-  const { run } = setup(t, { plugins: [CALENDAR], sources: { 'calendar/event': events } });
+  const { run, ctx } = setup(t, { plugins: [CALENDAR], sources: { 'calendar/event': events } });
   const tomorrow = await run('get_calendar', { day: '2026-12-30', show_list: true });
   assert.deepStrictEqual(tomorrow.card, { CARD: 3, CAPTION: 'Zítra', ROWS: 'celý den\tDovolená\ndo 6:00\tNoční\ncelý den\tSvátek\n9:00\tZubař\n' });
   assert.match(tomorrow.content, /- Wednesday 2026-12-30 all day: Svátek\n- Wednesday 2026-12-30T09:00 to 2026-12-31T00:00: Zubař$/);
@@ -405,6 +424,10 @@ test('calendar: one day as a list, all-day events on their own day', async (t) =
   assert.strictEqual((await run('get_calendar', { day: '2027-01-03', show_list: true })).content, 'Nothing is in the calendar for that time.');
   // The Pebble app gives seven times 24 hours, so of the last day only a part.
   assert.match((await run('get_calendar', { day: '2027-01-05', show_list: true })).content, /Nothing that starts after 2027-01-05T14:05 can be read/);
+  ctx.hours12 = true;
+  const { card, content } = await run('get_calendar', { day: '2026-12-30', show_list: true });
+  assert.strictEqual(card.ROWS, 'celý den\tDovolená\ndo 6:00 AM\tNoční\ncelý den\tSvátek\n9:00 AM\tZubař\n');
+  assert.strictEqual(content, tomorrow.content, 'the model always gets 24 hours');
   events.length = 0;
   assert.match((await run('get_calendar', { show_list: true })).content, /no access to the calendars/);
 });

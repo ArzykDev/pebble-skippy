@@ -18,8 +18,8 @@ const DAY_S = 24 * 3600;
 // The timers and alarms of Index. Skippy has its own, on the watch.
 const LEFT_OUT = '00000000-0000-0000-0002-000000000001';
 // Reading find_my_phone makes the phone ring. The first two have tools of their own, and the rest
-// says nothing a person would ask for.
-const NOT_READ = /^(weather\/location|calendar\/event|phone\/find_my_phone|preferences\/complications|.*\/configured)$/;
+// says nothing a person would ask for, only where they live.
+const NOT_READ = /^(weather\/location|calendar\/event|phone\/find_my_phone|preferences\/(complications|weather_location)|.*\/configured)$/;
 
 // Asked about on the watch even when the plugin does not call for it.
 const RISKY = {
@@ -27,7 +27,9 @@ const RISKY = {
   reply: 'Odpovědět', call: 'Zavolat', pay: 'Zaplatit', buy: 'Koupit', order: 'Objednat',
   cancel: 'Zrušit', clear: 'Smazat', submit: 'Odeslat', post: 'Odeslat', forward: 'Přeposlat',
   erase: 'Smazat', uninstall: 'Odinstalovat', restore: 'Obnovit',
-  purchase: 'Koupit', payment: 'Zaplatit', checkout: 'Zaplatit', transfer: 'Převést', refund: 'Vrátit peníze'
+  purchase: 'Koupit', payment: 'Zaplatit', checkout: 'Zaplatit', transfer: 'Převést', transfers: 'Převést', refund: 'Vrátit peníze',
+  trash: 'Smazat', drop: 'Smazat', destroy: 'Smazat', wipe: 'Smazat', reset: 'Resetovat', share: 'Sdílet', publish: 'Zveřejnit',
+  invite: 'Pozvat', sell: 'Prodat', withdraw: 'Vybrat peníze', swap: 'Vyměnit'
 };
 
 const ICONS = { reminders: 3, calendar: 5, weather: 6, home: 7 };
@@ -320,9 +322,9 @@ const parameters = (schema) => Object.assign({ properties: {}, required: [] }, s
 const wordsOf = (name) => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^A-Za-z0-9]+/g, ' ').trim().toLowerCase();
 
 // "Order" and the like can also be only what an action is about: update_order_note, call_service.
-const isVerb = (word, index, words) => !/^(order|call|post|forward|purchase|payment|checkout|transfer|refund)$/.test(word) ||
+const isVerb = (word, index, words) => !/^(order|call|post|forward|purchase|payment|checkout|transfers?|refund|trash|drop|share|invite|sell|swap)$/.test(word) ||
   (!words.slice(0, index).some((one) => /^(get|list|find|fetch|search|show|read|view|track|check|sort|update|change|select|set|toggle)$/.test(one)) &&
-    !/^(call (service|event|tool|api|assist|read|write|delete)|(order|purchase|payment|checkout|transfer|refund) (note|history|status|detail))s?$/.test(`${word} ${words[index + 1]}`));
+    !/^(call (service|event|tool|api|assist|read|write|delete)|(order|purchase|payment|checkout|transfer|refund) (note|history|status|detail)|share price)s?$/.test(`${word} ${words[index + 1]}`));
 
 // The question for the watch, or '' when the action may just run.
 function riskOf(action, lang) {
@@ -332,11 +334,31 @@ function riskOf(action, lang) {
   return `${verb && lang === 'cs' ? RISKY[verb] : words.charAt(0).toUpperCase() + words.slice(1)}?`;
 }
 
-// The arguments as they will be sent, not the model's word for them. The short ones come first,
-// because the end of a long message may not fit on the watch.
-const showArgs = (args) => Object.keys(args)
-  .map((name) => (typeof args[name] === 'object' ? JSON.stringify(args[name]) : String(args[name])).replace(/\s+/g, ' '))
-  .sort((one, other) => one.length - other.length).join(', ');
+const WHO_AND_HOW_MUCH = /\b(to|cc|bcc|recipients?|chat|contact|email|phone|address|account|iban|amount|price)\b/;
+
+// The arguments as they will be sent, not the model's word for them. Who gets it and how much come
+// first, however deep they are, then the short ones, because the end of a long message may not fit on
+// the watch. A long text is none of the first, whatever its name.
+function showArgs(args) {
+  const isSide = (words) => /^(from|to)\b/.test(words);
+  const partsOf = (value, name, rank) => {
+    if (!value || typeof value !== 'object') {
+      const text = (isSide(name) ? `${name}: ` : '') + String(value).replace(/\s+/g, ' ');
+      return [{ rank: rank || (text.length > 50 ? 1 : 0), text: text }];
+    }
+    return [].concat(...Object.keys(value).map((key) => {
+      const words = wordsOf(key);
+      return partsOf(value[key], (rank < 2 || isSide(name)) && !isSide(words) ? name : words,
+        WHO_AND_HOW_MUCH.test(words) ? 0 : Array.isArray(value) || isSide(name) ? rank : Math.max(rank, 1));
+    }));
+  };
+  // Only whole arguments change places, so that of two payments each amount stays with its account.
+  return [].concat(...Object.keys(args).map((key) => {
+    const parts = partsOf({ [key]: args[key] }, '', 2);
+    const size = parts.reduce((sum, one) => sum + one.text.length, 0);
+    return parts.map((one) => Object.assign(one, { size: size }));
+  })).sort((one, other) => one.rank - other.rank || (one.rank && one.size - other.size)).map((one) => one.text).join(', ');
+}
 
 // Runs `go` when the user agrees to it on the watch, or right away without a question. `lines` say
 // what it is about, and `what` names it for the model when the user says no.

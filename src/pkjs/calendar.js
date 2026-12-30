@@ -58,19 +58,20 @@ function describe(event) {
   return `- ${dates.weekday(event.start, 'en')} ${when}: ${event.name}${event.place && `, at ${event.place}`}${event.calendar && ` [${event.calendar}]`}`;
 }
 
-function makeCard(events, day, lang) {
-  const texts = TEXTS[lang];
+function makeCard(events, day, ctx) {
+  const texts = TEXTS[ctx.lang];
+  const clock = (date) => dates.clockTime(date, ctx.hours12);
   const first = dates.localDay(day || new Date());
   const rows = events.slice(0, MAX_ROWS).map((event) => {
     const starts = dates.localDay(event.start);
-    let time = event.allDay ? '' : dates.clockTime(event.start);
+    let time = event.allDay ? '' : clock(event.start);
     // Its start would read as a time on the listed day.
-    if (starts < first && time) time = dates.localDay(event.end) === first ? `${texts.until} ${dates.clockTime(new Date(event.end.getTime() + 1))}` : '';
-    const name = day || starts <= first ? '' : dates.shortDay(event.start, lang);
+    if (starts < first && time) time = dates.localDay(event.end) === first ? `${texts.until} ${clock(new Date(event.end.getTime() + 1))}` : '';
+    const name = day || starts <= first ? '' : dates.shortDay(event.start, ctx.lang);
     return `${[name, time].filter(Boolean).join(' ') || texts.allDay}\t${link.shorten(event.name.replace(/\s+/g, ' '), 48)}\n`;
   });
   if (events.length > MAX_ROWS) rows.push(`\t${texts.more(events.length - MAX_ROWS)}\n`);
-  return { CARD: LIST, CAPTION: dates.capital(day ? dates.dayName(day, lang) || texts.today : texts.soon), ROWS: rows.join('') };
+  return { CARD: LIST, CAPTION: dates.capital(day ? dates.dayName(day, ctx.lang) || texts.today : texts.soon), ROWS: rows.join('') };
 }
 
 function run(args, ctx) {
@@ -88,7 +89,7 @@ function run(args, ctx) {
     if (!events.length) return { content: `Nothing is in the calendar for that time.${unread}` };
     return {
       content: events.map(describe).join('\n') + unread,
-      card: args.show_list ? makeCard(events, day, ctx.lang) : undefined
+      card: args.show_list ? makeCard(events, day, ctx) : undefined
     };
   });
 }

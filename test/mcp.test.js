@@ -198,7 +198,7 @@ test('a part of the address or of a header is a secret too, words are not', asyn
   assert.strictEqual(await say((request) => result(request, { content: [{ type: 'text', text: 'Bad susenka-99\nTry again' }], isError: true })), 'Bad ***\nTry again');
 
   await phone.page({ type: 'removeServer', server: phone.load('mcp.js').state()[0].id });
-  await add(phone, { url: 'https://mcp.example/mcp?key=aB3%2Fxyz9%2BQwerty12%3D', token: '', headers: 'X-User: jakub\nX-Key: jakub-7f3a9c1e' });
+  await add(phone, { url: 'https://mcp.example/mcp?key=aB3%2Fxyz9%2BQwerty12%3D', token: '', headers: 'X-User: petra\nX-Key: jakub-7f3a9c1e' });
   assert.strictEqual(await say(() => ({ status: 429, body: { message: 'aB3/xyz9+Qwerty12= and jakub-7f3a9c1e are over the limit' } })), 'Úkoly: aB3/***= and *** are over the limit');
 });
 
@@ -222,7 +222,7 @@ test('what is wrong with a new server', async () => {
     [{ url: 'mcp.example' }, null, /^Adresa musí/], [{ token: 'a b' }, null, /^Tohle nevypadá jako token/],
     [{ headers: 'X-Pass heslo' }, null, /^Každá hlavička/], [{ headers: 'X-Pass: žluť' }, null, /^Každá hlavička/],
     [{}, { status: 401, body: { message: 'No' } }, /^Server přihlášení odmítl: No$/], [{}, page, /^Na téhle adrese/],
-    [{}, 'error', /^Server není dostupný$/], [{}, 'blocked', /^Povol připojení/], [{}, { status: 503, body: '' }, /^Server ohlásil chybu: HTTP 503/]
+    [{}, 'error', /^Server není dostupný$/], [{}, 'blocked', /^Skippy se zatím nesmí připojit/], [{}, { status: 503, body: '' }, /^Server ohlásil chybu: HTTP 503/]
   ];
   for (const [values, reply, expected] of failures) {
     phone.server = () => reply || assert.fail('must not be sent');
@@ -280,6 +280,7 @@ test('a name alone or a call for another tool can decide, and the question says 
   const asks = async (name, args) => {
     const use = runner(phone);
     await use.run(`koly__${name.replace(/_+/g, '_')}`, args);
+    if (name === names[0]) assert.strictEqual(use.asked[0][1], 'Úkoly', 'not the same once more');
     return (use.asked[0] || ['-'])[0];
   };
   const other = (args) => asks('ha_call_write_tool', { name: 'ha_call_service', arguments: args });
@@ -289,6 +290,27 @@ test('a name alone or a call for another tool can decide, and the question says 
     await other({ service: 'turn_on', entity_id: 'light.hala' }), await other({ service: 'unlock', entity_id: 'lock.vchod' }), await other({ service: 'turn_on', entity_id: 'switch.vrata' }),
     await asks('ha_call_service', { sequence: [{ action: 'light.turn_on' }, { action: 'alarm_control_panel.alarm_disarm' }] }), await asks('ha_call_service', { action: 'restore', id: null })
   ], ['Script open garage door?', 'Otevri branu?', 'Open?', '-', '-', '-', '-', 'Zaplatit?', 'Open cover?', '-', 'Odemknout?', 'Turn on?', 'Vypnout alarm?', 'Obnovit?']);
+});
+
+test('a lock with any name, an inner tool without arguments, and more verbs', async () => {
+  const names = ['HassTurnOff', 'ha_call_assist', 'use', 'call_tool', 'move_to_trash', 'create_transfers', 'get_share_price', 'list_transfers', 'find_trash', 'create_file', 'script_odemknout_dum', 'MULTI_EXECUTE', 'execute_action', 'get_transaction'];
+  const phone = boot({ server: modern(names.map((name) => tool(name))) });
+  await add(phone);
+  const asks = async (name, args) => {
+    const use = runner(phone);
+    await use.run(`koly__${name}`, args);
+    return (use.asked[0] || ['-'])[0];
+  };
+  const assist = (data) => asks('ha_call_assist', { tool: 'intent__HassTurnOff', data });
+  assert.deepStrictEqual([
+    await asks('hassturnoff', { name: 'Nuki' }), await asks('hassturnoff', { name: 'Nuki', domain: ['lock'] }), await asks('hassturnoff', { name: 'Lampa', domain: ['light'] }),
+    await assist({ name: 'Nuki' }), await assist({ name: 'Lampa', domain: ['light'] }),
+    await asks('use', { name: 'delete_task', args: { id: '1' } }), await asks('call_tool', { name: 'clearCart' }), await asks('create_file', { name: 'delete me' }),
+    await asks('move_to_trash'), await asks('create_transfers'), await asks('get_share_price'), await asks('list_transfers'), await asks('find_trash'),
+    await asks('script_odemknout_dum'), await asks('multi_execute', { tools: [{ tool_slug: 'GMAIL_SEND_EMAIL' }] }), await asks('execute_action', { action_name: 'send_email' }), await asks('get_transaction', { transaction_id: 'pay_29QQ' })
+  ], ['Hass turn off?', 'Hass turn off?', '-', 'Intent hass turn off?', '-', 'Smazat?', 'Smazat?', '-', 'Smazat?', 'Převést?', '-', '-', '-', 'Script odemknout dum?', 'Odeslat?', 'Odeslat?', '-']);
+  const { list } = runner(phone);
+  assert.match(list().find((one) => one.name === 'koly__hassturnoff').description, /Always give the domain\.$/);
 });
 
 test('an object that the model sent as text arrives as one', async () => {
@@ -308,7 +330,7 @@ test('the question names what an id stands for', async () => {
   assert.strictEqual(await ask({ id: '6X7rfFVPjhvv84XG' }), '6X7rfFVPjhvv84XG');
   await use.run('koly__find');
   assert.strictEqual(await ask({ type: 'task', id: '6X7rfFVPjhvv84XG' }), 'task, Koupit barvu');
-  assert.strictEqual(await ask({ taskIds: ['6X7rfFVPjhvv84XG', 'constructor'], user_id: 12 }), '12, ["Koupit barvu","constructor"]');
+  assert.strictEqual(await ask({ taskIds: ['6X7rfFVPjhvv84XG', 'constructor'], user_id: 12 }), '12, Koupit barvu, constructor');
   assert.strictEqual(await ask({ path: '6X7rfFVPjhvv84XG', paid: '6X7rfFVPjhvv84XG' }), '6X7rfFVPjhvv84XG, 6X7rfFVPjhvv84XG', 'only an id is one');
   assert.strictEqual(phone.requests[phone.requests.length - 1].body.params.arguments.path, '6X7rfFVPjhvv84XG', 'the id is what is sent');
 });

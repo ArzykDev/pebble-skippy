@@ -63,7 +63,10 @@ static void prv_pump(void) {
   } else if (op != OP_CANCEL) {
     static char s_clocks[CLOCK_MAX * (CLOCK_LABEL + 18) + 1];  // 18 for the numbers, tabs and line break
     clock_list(s_clocks, sizeof(s_clocks));
-    if (op == OP_ASK) dict_write_cstring(out, MESSAGE_KEY_TEXT, s_question);
+    if (op == OP_ASK) {
+      dict_write_cstring(out, MESSAGE_KEY_TEXT, s_question);
+      dict_write_uint8(out, MESSAGE_KEY_HOURS12, !clock_is_24h_style());
+    }
     dict_write_cstring(out, MESSAGE_KEY_CLOCKS, s_clocks);
   }
   if (app_message_outbox_send() == APP_MSG_OK) {

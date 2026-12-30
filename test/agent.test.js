@@ -58,6 +58,31 @@ test('Claude: Haiku gets no fallbacks, search only when it is on', async () => {
   assert.ok(!('fallbacks' in body) && !('anthropic-beta' in headers));
   assert.deepStrictEqual(last(body.tools), { type: 'web_search_20260318', name: 'web_search', max_uses: 3 });
   assert.match(body.system, /Information from the user about themselves:\nBydlím v Brně\.$/);
+  assert.doesNotMatch(body.system, /no web search/);
+  const offline = bootClaude(script(claude('end_turn', [text('Nevím.')])));
+  await offline.ask('kdo včera vyhrál');
+  assert.match(offline.requests[0].body.system, /You have no web search/);
+});
+
+test('the clock of the watch decides how a card writes the time', async () => {
+  const at = `${new Date(Date.now() + 24 * 3600 * 1000).toISOString().slice(0, 10)}T19:30`;
+  const reply = script(claude('tool_use', [use('t', 'set_alarm', { at, reminder: false })]), claude('end_turn', [text('Dobře.')]));
+  assert.strictEqual(last(await bootClaude(reply).ask('budík', '', false)).VALUE, '19:30');
+  const card = last(await bootClaude(reply).ask('budík', '', true));
+  assert.strictEqual(card.VALUE, '7:30');
+  assert.match(card.UNIT, /^PM/);
+});
+
+test('what tools return for one question has a limit', async () => {
+  const long = { uuid: 'l', name: 'Knihy', sources: [], actions: [{ name: 'page', parameters: { type: 'object', properties: { number: { type: 'integer' } } } }] };
+  const phone = boot({
+    plugins: [long], invoke: () => ({ ok: true, text: 'a'.repeat(40000) }), store: { keys: { anthropic: KEY } },
+    server: script(...[1, 2, 3, 4, 5].map((number) => claude('tool_use', [use(`p${number}`, 'knihy__page', { number })])), claude('end_turn', [text('Dost.')]))
+  });
+  await phone.ask('čti');
+  const results = phone.requests[5].body.messages.filter((message) => Array.isArray(message.content) && message.content[0].type === 'tool_result');
+  assert.deepStrictEqual(results.map((message) => Math.round(message.content[0].content.length / 1000)), [30, 30, 30, 30, 1]);
+  assert.match(results[4].content[0].content, /^a{1000}\nThe rest is left out/);
 });
 
 test('Claude: parallel calls are answered in one user message, a repeated one with an error', async () => {
@@ -315,6 +340,8 @@ test('what is set on the watch is only mentioned when something is', async () =>
   await phone.ask('kdy mám budík', '7\t2\t1798000000\t');
   const [first, second] = [phone.requests[0], phone.requests[1]].map((request) => last(request.body.messages).content);
   assert.match(first, /^\[Context\]\nNow: .+\n\[Question\]\nkolik je hodin$/);
+  await phone.ask('a teď?', '', true);
+  assert.match(last(phone.requests[2].body.messages).content, /^\[Context\]\nNow: .+\nWrite times of day like 2:30 PM\.\n\[Question\]/);
   assert.match(second, /^\[Context\]\nNow: .+\nSet on the watch:\n- id 7: alarm at .+\n\[Question\]\nkdy mám budík$/);
 });
 

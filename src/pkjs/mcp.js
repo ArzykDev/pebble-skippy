@@ -9,7 +9,7 @@ const storage = require('./storage');
 const VERSION = '2026-07-28';
 // Servers up to this version want a handshake first, and most still do.
 const OLD_VERSION = '2025-11-25';
-const CLIENT = { name: 'Skippy', version: '0.6.1' };
+const CLIENT = { name: 'Skippy', version: '1.0.0' };
 const META = {
   'io.modelcontextprotocol/protocolVersion': VERSION,
   'io.modelcontextprotocol/clientInfo': CLIENT,
@@ -80,15 +80,7 @@ function argumentHeaders(tool, args) {
 
 // The reply is JSON, or a stream of events with the reply among them.
 function replyIn(response, id) {
-  const events = response.json ? [] : response.text.split(/\r\n\r\n|\n\n|\r\r/).map((event) => {
-    const data = event.split(/\r\n|\n|\r/).filter((line) => /^data:/.test(line)).map((line) => line.slice(5));
-    try {
-      return JSON.parse(data.join('\n'));
-    } catch (error) {
-      return null;
-    }
-  });
-  return events.concat(response.json).find((message) => message && message.jsonrpc && (message.id === id
+  return (response.json ? [response.json] : http.events(response.text)).find((message) => message && message.jsonrpc && (message.id === id
     ? message.result || message.error : message.error && !message.method));
 }
 
@@ -370,7 +362,7 @@ function actionsIn(args) {
   return [].concat(...Object.keys(args || {}).map((name) => {
     const value = args[name];
     if (typeof value === 'object') return actionsIn(value);
-    return typeof value === 'string' && plugins.wordsOf(value) && /(action|method|operation|service|command|tool(_?name)?)$/i.test(name) ? value : [];
+    return typeof value === 'string' && plugins.wordsOf(value) && /(action|method|operation|service|command|tool(_?(name|slug))?|\baction_?name)$/i.test(name) ? value : [];
   }));
 }
 
@@ -379,12 +371,15 @@ function act(server, tool, args, ctx) {
   let question = '';
   if (!tool.readOnly) {
     // Some tools take the name and the arguments of another one.
-    const said = [tool.name].concat(typeof args.arguments === 'object' ? String(args.name) : [], actionsIn(args));
+    const isInner = args.arguments !== undefined || /^[\w-]*[-_][\w-]*$/.test(args.name) || /\b(call|run|execute|invoke)\b/.test(words);
+    const said = [tool.name].concat(args.name && isInner ? String(args.name) : [], actionsIn(args));
     // The watch has room for only one of them in the question, so for the one that decides.
     question = said.map((name) => plugins.riskOf({ name: name }, ctx.lang)).find(Boolean) ||
       plugins.riskOf({ name: said[said.length - 1], requiresConfirmation: gates.guarded(plugins.wordsOf(said.join(' ')), args) }, ctx.lang);
   }
-  return plugins.onceSure(question, [server.name, words, plugins.showArgs(withNames(server, args))], ctx, () => run(server, tool, args, ctx));
+  // Said twice, a long name would push what it is about off the screen.
+  const doing = question.toLowerCase() === `${words}?` ? '' : words;
+  return plugins.onceSure(question, [server.name, doing, plugins.showArgs(withNames(server, args))], ctx, () => run(server, tool, args, ctx));
 }
 
 // The tools that are on, as in tools.js, with names that none in `taken` has.
@@ -392,7 +387,8 @@ function tools(taken) {
   const list = [];
   load().forEach((server) => server.tools.filter((tool) => tool.on).forEach((tool) => list.push({
     name: plugins.toolName(server.name, tool.name, taken.concat(list)),
-    description: plugins.cut(`${server.name}: ${tool.description || tool.title}`, plugins.MAX_DESCRIPTION),
+    // Without it turning a lamp off cannot be told from unlocking, see gates.js.
+    description: plugins.cut(`${server.name}: ${tool.description || tool.title}${/hassturnoff/i.test(tool.name) ? ' Always give the domain.' : ''}`, plugins.MAX_DESCRIPTION),
     schema: tool.schema,
     run: (args, ctx) => act(server, tool, args, ctx)
   })));
@@ -466,7 +462,7 @@ function add(values) {
 // For the settings page, while one waits to be finished.
 function signingIn() {
   const pending = storage.read('signIn');
-  return pending && { id: pending.server.id, name: pending.server.name, url: pending.url };
+  return pending && { id: pending.server.id, name: pending.server.name, host: hostOf(pending.server.url), url: pending.url };
 }
 
 function signInAgain(id, random) {

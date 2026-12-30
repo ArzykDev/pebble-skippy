@@ -94,6 +94,16 @@ function request(options) {
   });
 }
 
+// What a stream of events (text/event-stream) says, without the parts that are not JSON.
+const events = (text) => text.split(/\r\n\r\n|\n\n|\r\r/).map((event) => {
+  const data = event.split(/\r\n|\n|\r/).filter((line) => /^data:/.test(line)).map((line) => line.slice(5));
+  try {
+    return JSON.parse(data.join('\n'));
+  } catch (error) {
+    return null;
+  }
+}).filter(Boolean);
+
 // Turns a model provider's error reply into a failure. The key is removed in case it is echoed.
 function refusedBy(response, key) {
   // Gemini wraps its errors in an array.
@@ -111,4 +121,4 @@ function refusedBy(response, key) {
   return failure(kind, message.slice(0, 200));
 }
 
-module.exports = { failure, Signal, bounded, request, refusedBy };
+module.exports = { failure, Signal, bounded, request, events, refusedBy };

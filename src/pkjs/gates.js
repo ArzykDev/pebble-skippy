@@ -6,6 +6,8 @@
 const GATE = /\b(garaz|garage|vrat(?!uv)|bran[aeiouyk]|gates?\b|zavor|vjezd|driveway)/;
 // What else is switched on in a garage or by a gate.
 const APPLIANCE = /svet|svit|lamp|light|zariv|zarov|bodov|zasuv|nabij|charg|wallbox|topen|heat|ventil|kompres|notif|upozorn/;
+// An automation says only in its name that it unlocks or switches an alarm off.
+const UNLOCKS = /\b(odem[ky]|unlock|disarm|(vypn|deaktiv)\w* alarm)/;
 const KINDS = [
   ['cover', /^(cover|blind|shade|curtain|shutter)s?$/],
   ['switch', /^(switch(es)?|toggle|input boolean|(outlet|plug|socket)s?)$/],
@@ -46,6 +48,7 @@ function opening(words, args) {
 function isGate(instance) {
   const kind = kindOf(textOf(instance, 'type'));
   const name = `${textOf(instance, 'name')} ${instance.instanceId}`;
+  if (kind !== 'other' && UNLOCKS.test(plain(name))) return true;
   if (kind === 'cover') return isNamedGate(`${name} ${textOf(instance, 'room')}`);
   return kind !== 'other' && isNamedGate(name) && !(kind === 'switch' && APPLIANCE.test(plain(name)));
 }
@@ -89,6 +92,11 @@ function reached(instances, isAll, args) {
 // For tools of MCP servers, which say nothing about what they reach: whether one that controls
 // things is given a lock, a door, a gate or a cover, for more than closing it.
 function guarded(words, args) {
+  // That is how Home Assistant unlocks as well, and a lock can have any name.
+  const domains = [].concat((args.data || args.arguments || args).domain || []);
+  if (/\bhass turn off\b/.test(words) && (!domains.length || domains.indexOf('lock') >= 0)) return true;
+  // A script of Home Assistant is a tool of its own, and only its name says what it does.
+  if (UNLOCKS.test(words)) return true;
   if (!/\b(turn|toggle|open|otevr\w*|cover|position|activate|press|service|control|switch|run|trigger|scene|script|automation|assist)\b/.test(words)) return false;
   if (/\bclose\b/.test(words) && !/\bopen\b/.test(words)) return false;
   const given = JSON.stringify(args);
@@ -96,8 +104,7 @@ function guarded(words, args) {
   // Each device on its own, so that a lamp in the same call does not speak for the gate.
   const isWayIn = (part) => (/\b(door|dver)/.test(plain(part)) || isNamedGate(part)) &&
     !APPLIANCE.test(/^[a-z_]+\.\w+$/.test(part) ? plain(part) : text);
-  // A script of Home Assistant is a tool of its own, and only its name says what it opens.
-  return /\b((un)?lock|zam[ek]|covers?\b)/.test(text) || given.split(/[",\s]+/).concat(`tool.${words.replace(/ /g, '_')}`).some(isWayIn);
+  return UNLOCKS.test(text) || /\b(lock|zam[ek]|covers?\b)/.test(text) || given.split(/[",\s]+/).concat(`tool.${words.replace(/ /g, '_')}`).some(isWayIn);
 }
 
 module.exports = { opening, reached, guarded };

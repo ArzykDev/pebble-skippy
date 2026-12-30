@@ -14,7 +14,11 @@ const localDay = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${
 
 const localTime = (date) => `${localDay(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 
-const clockTime = (date) => `${date.getHours()}:${pad(date.getMinutes())}`;
+// "19:30", or "7:30 PM" for a watch with a 12-hour clock.
+const clockTime = (date, hours12) => {
+  const hours = date.getHours();
+  return hours12 ? `${hours % 12 || 12}:${pad(date.getMinutes())} ${hours < 12 ? 'AM' : 'PM'}` : `${hours}:${pad(date.getMinutes())}`;
+};
 
 const weekday = (date, lang) => TEXTS[lang].days[date.getDay()];
 

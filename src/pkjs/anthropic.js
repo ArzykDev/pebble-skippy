@@ -19,6 +19,44 @@ function headers(config) {
   };
 }
 
+const isUnanswered = (block, blocks) => block.type === 'server_tool_use' &&
+  !blocks.some((other) => other.tool_use_id === block.id);
+
+// The reply from the events of a stream, as if it had come in one piece.
+// https://platform.claude.com/docs/en/build-with-claude/streaming
+function assembled(events) {
+  let reply = {};
+  const inputs = [];
+  events.forEach((event) => {
+    const delta = event.delta || {};
+    if (event.type === 'message_start') reply = event.message;
+    if (event.type === 'error') reply.error = event.error;
+    if (event.type === 'content_block_start') reply.content[event.index] = event.content_block;
+    if (event.type === 'message_delta') Object.assign(reply, delta, { container: delta.container || reply.container });
+    if (event.type !== 'content_block_delta') return;
+    const block = reply.content[event.index];
+    if (delta.type === 'text_delta') block.text += delta.text;
+    if (delta.type === 'thinking_delta') block.thinking += delta.thinking;
+    if (delta.type === 'signature_delta') block.signature = delta.signature;
+    if (delta.type === 'citations_delta') block.citations = (block.citations || []).concat(delta.citation);
+    if (delta.type === 'input_json_delta') inputs[event.index] = (inputs[event.index] || '') + delta.partial_json;
+  });
+  inputs.forEach((input, index) => {
+    try {
+      reply.content[index].input = JSON.parse(input);
+    } catch (error) {
+      // Empty, or cut off by max_tokens, and then nothing runs.
+    }
+  });
+  // An empty text may not be sent back. Nor may all of what a model left when another one took over.
+  // https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/responses
+  const content = reply.content || [];
+  const handover = content.map((block) => block.type).lastIndexOf('fallback');
+  reply.content = content.filter((block, index) => (block.type !== 'text' || block.text) && (index >= handover ||
+    !(/^(tool_use|(redacted_)?thinking|connector_text)$/.test(block.type) || isUnanswered(block, content))));
+  return reply;
+}
+
 // One model call. Appends the reply to conversation.messages and resolves with either
 // {done: true, text, unfinished} or {done: false, calls: [{id, name, args, error}], searching}.
 // No calls means: just ask again.
@@ -33,6 +71,8 @@ function turn(config, conversation, tools, signal) {
   const body = {
     model: config.model,
     max_tokens: 16000,
+    // Android gives up after 10 s without a word.
+    stream: true,
     cache_control: { type: 'ephemeral' },
     messages: conversation.messages
   };
@@ -53,8 +93,10 @@ function turn(config, conversation, tools, signal) {
     timeout: config.timeout,
     signal: signal
   }).then((response) => {
-    const reply = response.json;
-    if (response.status !== 200 || !reply || !Array.isArray(reply.content)) throw http.refusedBy(response, config.key);
+    const reply = response.json || assembled(http.events(response.text));
+    if (response.status !== 200 || !Array.isArray(reply.content) || !reply.stop_reason) {
+      throw http.refusedBy({ status: response.status, json: reply }, config.key);
+    }
     if (reply.stop_reason === 'refusal') throw http.failure(7);
     if (reply.container) conversation.container = reply.container.id;
     // An empty message would be rejected when it is sent back.
@@ -67,8 +109,7 @@ function turn(config, conversation, tools, signal) {
         calls: calls.map((block) => ({ id: block.id, name: block.name, args: block.input })),
         // A search asked for together with a call runs only after the results, and until then
         // nothing else may follow them.
-        searching: reply.content.some((block) => block.type === 'server_tool_use' &&
-          !reply.content.some((other) => other.tool_use_id === block.id))
+        searching: reply.content.some((block) => isUnanswered(block, reply.content))
       };
     }
     return {
@@ -78,8 +119,8 @@ function turn(config, conversation, tools, signal) {
         if (/^server_tool_use$|_tool_result$/.test(block.type)) return '';
         return block.type === 'text' ? text + block.text : text;
       }, ''),
-      // Cut off by max_tokens inside a call that will never get its result.
-      unfinished: calls.length > 0
+      // Cut off by max_tokens inside a call or a search that will never get its result.
+      unfinished: calls.length > 0 || reply.content.some((block) => isUnanswered(block, reply.content))
     };
   });
 }

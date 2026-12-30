@@ -120,7 +120,8 @@ static void prv_push_card(HomeCard card) {
 
 static void prv_collect_cards(void) {
   time_t now = time(NULL), soon = now + SOON_S, alarm = 0;
-  if (!alarm_service_peek_next(&alarm) || alarm >= now + 86400) alarm = 0;
+  // Before the first setup it would cover the line that says what to do.
+  if (!g_settings.ready || !alarm_service_peek_next(&alarm) || alarm >= now + 86400) alarm = 0;
   s_card_count = 0;
   // Running timers and what is due soon, then the last answer, then the rest; each part by time.
   for (int later = 0; later < 2; later++) {
@@ -150,7 +151,7 @@ static void prv_clock_time(time_t when, char *buf, size_t size) {
   if (buf[0] == '0') memmove(buf, buf + 1, strlen(buf));
 }
 
-// "in 48 min", "tomorrow", "Fri 2.1."
+// "in 48 min", "tomorrow", "Fri 2.1.", and with a 12-hour clock "PM, tomorrow"
 static void prv_when_text(time_t when, char *buf, size_t size) {
   time_t now = time(NULL);
   int left = when - now;
@@ -160,11 +161,20 @@ static void prv_when_text(time_t when, char *buf, size_t size) {
     return;
   }
   struct tm at = *localtime(&when), today = *localtime(&now);
-  time_t next = now + 86400;
+  // About noon, because a day can have 23 or 25 hours.
+  time_t next = now + (36 - today.tm_hour) * 3600;
   struct tm tomorrow = *localtime(&next);
-  if (at.tm_yday == today.tm_yday && at.tm_year == today.tm_year) {
-    if (left < 6 * 3600) snprintf(buf, size, S_IN_H, left / 3600, left / 60 % 60);
-    else snprintf(buf, size, "%s", S_TODAY);
+  bool is_today = at.tm_yday == today.tm_yday && at.tm_year == today.tm_year;
+  if (is_today && left < 6 * 3600) {
+    snprintf(buf, size, S_IN_H, left / 3600, left / 60 % 60);
+    return;
+  }
+  // The large digits have no letters.
+  size_t half = clock_is_24h_style() ? 0 : strftime(buf, size, "%p, ", &at);
+  buf += half;
+  size -= half;
+  if (is_today) {
+    snprintf(buf, size, "%s", S_TODAY);
   } else if (at.tm_yday == tomorrow.tm_yday && at.tm_year == tomorrow.tm_year) {
     snprintf(buf, size, "%s", S_TOMORROW);
   } else {
@@ -264,7 +274,7 @@ static void prv_draw_big_card(GContext *ctx, const Layout *l, const HomeCard *ca
   }
   GFont sub_font = l->big ? l->small_bold : l->small;
   int gap = l->big ? 8 : 5, beside = sub[0] ? prv_measure(sub, sub_font, 1000).w + gap : 0;
-  if (beside > in.size.w / 2) beside = in.size.w / 2;
+  if (beside > in.size.w * 2 / 3) beside = in.size.w * 2 / 3;
   GFont font = prv_number_font(value, in.size.w - beside, l->big);
   GSize size = graphics_text_layout_get_content_size(value, font, GRect(0, 0, in.size.w, 50), GTextOverflowModeFill, GTextAlignmentLeft);
   prv_text(ctx, value, font, GRect(in.origin.x, y, in.size.w, 50), ink, GTextAlignmentLeft);
@@ -317,9 +327,11 @@ static void prv_draw_home(GContext *ctx, const Layout *l) {
 }
 
 static void prv_draw_question(GContext *ctx, const Layout *l) {
-  int width = l->bounds.size.w - 2 * l->inset, space = l->bounds.size.h * (PBL_IF_ROUND_ELSE(42, 40)) / 100 - l->top;
+  // The round screen is narrower at the first line.
+  int inset = PBL_IF_ROUND_ELSE(44, l->inset);
+  int width = l->bounds.size.w - 2 * inset, space = l->bounds.size.h * (PBL_IF_ROUND_ELSE(42, 40)) / 100 - l->top;
   GFont font = prv_measure(s_question, l->body_bold, width).h <= space ? l->body_bold : l->small_bold;
-  prv_text(ctx, s_question, font, GRect(l->inset, l->top - 2, width, space + 4), g_theme.fg, GTextAlignmentCenter);
+  prv_text(ctx, s_question, font, GRect(inset, l->top - 2, width, space + 4), g_theme.fg, GTextAlignmentCenter);
 }
 
 static void prv_draw_labels(GContext *ctx, const Layout *l, const char *title, const char *detail, int y) {
@@ -355,6 +367,7 @@ static const char *prv_error_detail(void) {
     case ERR_CREDIT: return S_E_CREDIT_HINT;
     case ERR_REFUSED: return "";
     case ERR_ALLOW: return S_E_ALLOW_HINT;
+    case ERR_DICTATION: return S_E_DICTATION_HINT;
     case ERR_VOICE: return S_E_VOICE_HINT;
     case ERR_PROVIDER: return s_error_text[0] ? s_error_text : S_E_RETRY;
     default: return S_E_RETRY;
@@ -362,8 +375,9 @@ static const char *prv_error_detail(void) {
 }
 
 static void prv_draw_confirm(GContext *ctx, const Layout *l) {
-  int x = PBL_IF_ROUND_ELSE(24, l->inset), y = l->bounds.size.h * PBL_IF_ROUND_ELSE(43, 42) / 100;
-  int width = l->bounds.size.w - ACTION_BAR_WIDTH - x - 4, bottom = l->bounds.size.h - PBL_IF_ROUND_ELSE(24, 0);
+  // The round screen is narrower at the last line.
+  int x = PBL_IF_ROUND_ELSE(34, l->inset), y = l->bounds.size.h * PBL_IF_ROUND_ELSE(43, 42) / 100;
+  int width = l->bounds.size.w - ACTION_BAR_WIDTH - x - PBL_IF_ROUND_ELSE(14, 4), bottom = l->bounds.size.h - PBL_IF_ROUND_ELSE(36, 0);
   GFont font = prv_measure(s_confirm, l->title, width).h < (l->big ? 40 : 34) ? l->title : l->body_bold;
   int h = prv_measure(s_confirm, font, width).h;
   if (h > (l->big ? 56 : 40)) h = l->big ? 56 : 40;
@@ -414,7 +428,8 @@ static const char *prv_draw_rows(GContext *ctx, const Layout *l, int *y, int wid
       char *value = strchr(name + 1, '\t');
       if (value) *value = '\0';
       if (!draw) {
-        int w = prv_measure(row, l->small_bold, width / 2).w;
+        int w = prv_measure(row, l->small_bold, 1000).w;
+        if (w > width * 3 / 5) w = width * 3 / 5;
         if (w > column) column = w;
       } else {
         int x = l->inset + (column ? column + (l->big ? 8 : 5) : 0), room = l->inset + width - x, line = l->big ? 18 : 14;
@@ -521,11 +536,16 @@ static void prv_draw_answer(GContext *ctx, const Layout *l) {
       y += line + (l->big ? 4 : 2);
     }
     GSize unit = { 0, 0 };
-    if (card->unit[0]) unit = graphics_text_layout_get_content_size(card->unit, l->title, GRect(0, 0, width, 40), GTextOverflowModeFill, GTextAlignmentLeft);
+    GFont unit_font = l->title;
+    if (card->unit[0]) unit = graphics_text_layout_get_content_size(card->unit, unit_font, GRect(0, 0, 1000, 40), GTextOverflowModeFill, GTextAlignmentLeft);
+    // A long one in large type would leave no room for a large number.
+    if (unit.w > (width - beside) / 2) {
+      unit_font = l->small_bold;
+      unit = graphics_text_layout_get_content_size(card->unit, unit_font, GRect(0, 0, 1000, 40), GTextOverflowModeFill, GTextAlignmentLeft);
+    }
     int gap = unit.w ? 7 : 0;
     GFont font = prv_number_font(value, width - beside - unit.w - gap, l->big);
     GSize size = graphics_text_layout_get_content_size(value, font, GRect(0, 0, width, 60), GTextOverflowModeFill, GTextAlignmentLeft);
-    GFont unit_font = l->title;
     int left = width - beside - size.w - gap;
     // It must not look larger than the number either.
     if (unit.w > left || size.h + 5 < unit.h) {
@@ -735,6 +755,7 @@ static void prv_focus(bool in_focus) {
 static void prv_on_settings(void) {
   window_set_background_color(s_window, g_theme.bg);
   layer_mark_dirty(s_canvas);
+  if (s_view == VIEW_HOME || (s_view == VIEW_ERROR && s_error == ERR_NO_KEY && g_settings.ready)) prv_show(VIEW_HOME);
 }
 
 // The phone waits half a minute for the answer and then goes on without it.
@@ -837,6 +858,11 @@ static void prv_card_menu(void) {
 }
 
 static void prv_select(ClickRecognizerRef recognizer, void *context) {
+  // Nobody should speak for nothing. A held button still listens, because this can be out of date at launch.
+  if (!g_settings.ready && (s_view == VIEW_HOME || s_view == VIEW_ERROR)) {
+    prv_show_error(ERR_NO_KEY, "");
+    return;
+  }
   bool can_repeat = s_error != ERR_REFUSED && s_error != ERR_NO_KEY && s_question[0];
   if (s_view == VIEW_ERROR && can_repeat) prv_ask();
   else ui_listen();

@@ -158,13 +158,15 @@ function setAlarm(args, ctx) {
   if (date - now > MAX_ALARM_DAYS * 24 * HOUR_MS) throw new Error('at must be within a year.');
   const label = optionalText(args, 'label');
   const kind = args.reminder ? 'reminder' : 'alarm';
+  // The large digits have no letters.
+  const [time, half] = dates.clockTime(date, ctx.hours12).split(' ');
   return onWatch(ctx, { OP: link.OP.CLOCK_ADD, KIND: KINDS[kind], WHEN: date / 1000, TEXT: label }).then(() => ({
     content: `${kind} set for ${dates.weekday(date, 'en')} ${dates.localTime(date)}.`,
     card: {
       CARD: CARD.VALUE,
       CAPTION: label || TEXTS[ctx.lang][kind],
-      VALUE: dates.clockTime(date),
-      UNIT: dates.dayName(date, ctx.lang)
+      VALUE: time,
+      UNIT: [half, dates.dayName(date, ctx.lang)].filter(Boolean).join(', ')
     }
   }));
 }

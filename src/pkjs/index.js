@@ -27,7 +27,7 @@ function onAsk(payload) {
   try {
     const config = settings.config();
     if (!config.ready) throw http.failure(1);
-    const run = agent.ask({ seq: seq, text: payload.TEXT, clocks: payload.CLOCKS }, config, link.send);
+    const run = agent.ask({ seq: seq, text: payload.TEXT, clocks: payload.CLOCKS, hours12: !!payload.HOURS12 }, config, link.send);
     running = run;
     run.done.then(() => {
       if (running === run) running = null;

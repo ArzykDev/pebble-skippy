@@ -140,6 +140,7 @@ summary { padding: 11px 0; color: var(--act); font-weight: 600; touch-action: ma
 #server .text + .hint { margin: -6px 0 14px; }
 ol { margin: 0; padding-left: 20px; }
 #signIn label { margin-top: 18px; }
+#signInWho { margin-bottom: 10px; }
 
 #lost { position: sticky; bottom: 12px; margin-top: 16px; padding: 14px 16px; border: 2px solid var(--bad); border-radius: 12px; background: var(--surface); }
 #loading { padding: 32px 0; text-align: center; }
@@ -199,6 +200,15 @@ ol { margin: 0; padding-left: 20px; }
         <p class="hint" data-t="testHint"></p>
       </div>
     </div>
+  </section>
+
+  <section>
+    <h2 data-t="start"></h2>
+    <ol>
+      <li data-t="startAsk"></li>
+      <li data-t="startSpeech"></li>
+      <li data-t="startButton"></li>
+    </ol>
   </section>
 
   <section>
@@ -270,6 +280,7 @@ ol { margin: 0; padding-left: 20px; }
     <form id="signIn" class="group" autocomplete="off" novalidate hidden>
       <div class="part">
         <span id="signInName" class="name"></span>
+        <p id="signInWho"></p>
         <ol>
           <li data-t="signInOpen"></li>
           <li data-t="signInCopy"></li>
@@ -293,7 +304,8 @@ ol { margin: 0; padding-left: 20px; }
         <label class="name" for="serverName" data-t="serverName"></label>
         <input id="serverName" class="text" type="text" maxlength="30" placeholder="Todoist">
         <label class="name" for="serverUrl" data-t="url"></label>
-        <input id="serverUrl" class="text" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://ai.todoist.net/mcp">
+        <input id="serverUrl" class="text" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://ai.todoist.net/mcp" aria-describedby="serverUrlHint">
+        <p id="serverUrlHint" class="hint" data-t="serverUrlHint"></p>
         <label class="name" for="serverToken" data-t="serverToken"></label>
         <input id="serverToken" class="text" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-describedby="serverTokenHint">
         <p id="serverTokenHint" class="hint" data-t="serverTokenHint"></p>
@@ -310,14 +322,7 @@ ol { margin: 0; padding-left: 20px; }
   <section>
     <h2 data-t="privacy"></h2>
     <p data-t="privacyText"></p>
-  </section>
-
-  <section>
-    <h2 data-t="start"></h2>
-    <ol>
-      <li data-t="startSpeech"></li>
-      <li data-t="startButton"></li>
-    </ol>
+    <p data-t="privacyStored"></p>
   </section>
 </main>
 
@@ -338,8 +343,9 @@ const TEXT = {
     retry: 'Try again',
     retrying: 'Trying…',
     provider: 'AI provider',
-    providerIntro: 'Your questions are answered by a model from the provider you pick. You need your own key there, and you pay them directly.',
+    providerIntro: 'Your questions are answered by a model from the provider you pick. You need an account there and a key, a long password that you paste below. Using it is billed separately from a ChatGPT or Claude subscription, and you usually have to buy credit first. The answers can be wrong, so check what matters. Skippy is for people aged 18 or over.',
     custom: 'Your own server',
+    noSearch: 'cannot search the web',
     key: 'API key',
     keyPaste: 'Paste your key',
     keySaved: 'Key saved',
@@ -368,7 +374,7 @@ const TEXT = {
     testing: 'Asking the model…',
     testOk: 'It works. The model answered: “{}”',
     testFailed: 'It did not work: {}',
-    testHint: 'The first time, the Pebble app may ask whether to allow the connection. Allow it, then press Test again.',
+    testHint: 'The first time, the Pebble app has to allow the connection. Tap Review in the bar that appears, or the shield at the top right, allow it and press Test again.',
     noAnswer: 'No answer came back in time. Try again.',
     look: 'Look',
     orb: 'Assistant',
@@ -382,7 +388,7 @@ const TEXT = {
     dark: 'Dark',
     lang: 'Language on the watch',
     auto: 'Automatic',
-    langHint: 'This changes the labels. Answers come in the language you ask in.',
+    langHint: 'This changes the labels. Answers come in the language you ask in. Cyrillic, Greek, Chinese and other scripts need a language pack on the watch.',
     answers: 'Answers',
     search: 'Search the web',
     searchHint: 'For questions that need fresh information. The provider may charge extra for searching.',
@@ -392,7 +398,7 @@ const TEXT = {
     aboutSent: 'This text is sent to the provider with every question.',
     plugins: 'Plugins',
     noPlugins: 'None installed',
-    pluginsHint: 'Skippy can use what these know and do. Add more, such as Home Assistant or Todoist, on the Plugins tab of the Pebble app. It asks you before Skippy first does something with one. Reading does not always ask.',
+    pluginsHint: 'Skippy can use what these know and do. Add more, such as Home Assistant or Todoist, in the Pebble app under Apps, Plugins. It asks you before Skippy first does something with one. Reading does not always ask.',
     servers: 'MCP servers',
     serversIntro: 'Skippy can also use tools from services that have an MCP server. Everything you switch on is described to the model with every question, which makes it slower and more expensive, so switch on only what you use.',
     toolsOn: 'Tools switched on: {}',
@@ -404,14 +410,16 @@ const TEXT = {
     keepServer: 'Keep it',
     addServer: 'Add a server',
     serverName: 'Name',
+    serverUrlHint: 'Use http:// only at home, because the token travels unencrypted.',
     serverToken: 'Token',
     serverTokenHint: 'Leave this empty if you sign in to the service through the browser, as with Todoist or Rohlík. Skippy will take you there.',
     serverHeaders: 'Other headers',
     serverHeadersHint: 'Only for servers that sign you in some other way. One on each line, as Name: value.',
     connect: 'Connect',
     connecting: 'Connecting…',
-    connectHint: 'The first time, the Pebble app may ask whether to allow the connection. Allow it, then press Connect again. If you sign in through the browser, it may ask twice.',
+    connectHint: 'The first time, the Pebble app has to allow the connection. Tap Review in the bar that appears, or the shield at the top right, allow it and press Connect again. With a sign-in through the browser this can happen twice.',
     signInTo: 'Sign in to {}',
+    signInWho: 'You will sign in at {}. The server at {} then gets access to that account.',
     signInOpen: 'Open the sign-in page and sign in there.',
     signInCopy: 'The browser then shows a page that does not load. That is how it should be. Copy the whole address of that page.',
     signInPaste: 'Come back here and paste it below.',
@@ -423,10 +431,12 @@ const TEXT = {
     signedOut: 'You are signed out.',
     signInAgain: 'Sign in again',
     privacy: 'Privacy',
-    privacyText: 'Your key, the sign-ins of your MCP servers and the last conversation are stored on this phone, inside the Pebble app, and they are not encrypted. The Pebble app turns your speech into text, usually through its cloud service. The text then goes straight to the provider you picked, along with the list of your plugins and tools and what they and your watch report, such as events in your calendar. There is no Skippy server.',
-    start: 'Before your first question',
-    startSpeech: 'In the Pebble app’s settings, open Speech Recognition and set Spoken Language to the language you speak.',
-    startButton: 'Put Skippy on a Quick Launch button. When you hold it, Skippy starts listening right away.',
+    privacyText: 'Skippy has no server, and its author gets none of your data. The Pebble app turns your speech into text, by default through a cloud service. The text goes straight to the provider you picked, along with your timers, alarms and reminders, the list of your plugins and tools, and what they and your watch report for the answer, such as events in your calendar, your location or, on Android, your notifications. Plugins and MCP servers get what you ask them for, and frankfurter.dev gets the two currencies you convert.',
+    privacyStored: 'Your keys, the sign-ins of your MCP servers and the last conversation are stored in the Pebble app on this phone. They are not encrypted, and the phone’s backup may contain them. The conversation stays until Skippy answers a question in a new one, which starts at the latest five minutes after the last answer. Removing Skippy in the Pebble app deletes all of it from the phone.',
+    start: 'How to ask',
+    startAsk: 'Open Skippy on the watch and press Select. Ask, then press Select again.',
+    startSpeech: 'If it mishears you: Pebble app, Settings, Speech Recognition, Spoken Language.',
+    startButton: 'For quick access: Pebble app, Settings, Watch, Quick Launch. Choose Skippy for one of the Hold buttons. When you hold that button on the watch, Skippy starts listening right away.',
     colours: ['Coral', 'Orange', 'Yellow', 'Green', 'Cyan', 'Blue', 'Lavender', 'Purple', 'Pink', 'Raspberry']
   },
   cs: {
@@ -437,8 +447,9 @@ const TEXT = {
     retry: 'Zkusit znovu',
     retrying: 'Zkouším…',
     provider: 'Poskytovatel AI',
-    providerIntro: 'Na tvoje otázky odpovídá model od poskytovatele, kterého si vybereš. Potřebuješ u něj vlastní klíč a platíš přímo jemu.',
+    providerIntro: 'Na tvoje otázky odpovídá model od poskytovatele, kterého si vybereš. Potřebuješ u něj účet a klíč, dlouhé heslo, které vložíš níž. Platí se zvlášť, mimo předplatné ChatGPT nebo Claude, a většinou si musíš nejdřív koupit kredit. Odpovědi můžou být špatně, takže důležité věci si ověř. Skippy je pro lidi od 18 let.',
     custom: 'Vlastní server',
+    noSearch: 'neumí hledat na webu',
     key: 'API klíč',
     keyPaste: 'Vlož svůj klíč',
     keySaved: 'Klíč je uložený',
@@ -467,7 +478,7 @@ const TEXT = {
     testing: 'Ptám se modelu…',
     testOk: 'Funguje to. Model odpověděl: „{}“',
     testFailed: 'Nefunguje to: {}',
-    testHint: 'Poprvé se aplikace Pebble může zeptat, jestli má připojení povolit. Povol ho a klepni na Vyzkoušet ještě jednou.',
+    testHint: 'Poprvé musí připojení povolit aplikace Pebble. Klepni na Review v liště, která se objeví, nebo na štít vpravo nahoře, povol připojení a klepni na Vyzkoušet ještě jednou.',
     noAnswer: 'Odpověď nepřišla včas. Zkus to znovu.',
     look: 'Vzhled',
     orb: 'Asistent',
@@ -481,7 +492,7 @@ const TEXT = {
     dark: 'Tmavý',
     lang: 'Jazyk na hodinkách',
     auto: 'Automaticky',
-    langHint: 'Mění jen popisky. Odpovědi přijdou v jazyce, ve kterém se zeptáš.',
+    langHint: 'Mění jen popisky. Odpovědi přijdou v jazyce, ve kterém se zeptáš. Pro azbuku, řečtinu, čínštinu a další písma potřebují hodinky jazykový balíček.',
     answers: 'Odpovědi',
     search: 'Hledat na webu',
     searchHint: 'Pro otázky, které potřebují čerstvé informace. Poskytovatel si za hledání může účtovat zvlášť.',
@@ -491,7 +502,7 @@ const TEXT = {
     aboutSent: 'Tenhle text dostane poskytovatel s každou otázkou.',
     plugins: 'Pluginy',
     noPlugins: 'Žádný není nainstalovaný',
-    pluginsHint: 'Skippy může používat, co tyhle pluginy vědí a umějí. Další, třeba Home Assistant nebo Todoist, přidáš v aplikaci Pebble na kartě Plugins. Než Skippy přes některý poprvé něco udělá, aplikace se tě zeptá. Na čtení se ptát nemusí.',
+    pluginsHint: 'Skippy může používat, co tyhle pluginy vědí a umějí. Další, třeba Home Assistant nebo Todoist, přidáš v aplikaci Pebble pod Apps, Plugins. Než Skippy přes některý poprvé něco udělá, aplikace se tě zeptá. Na čtení se ptát nemusí.',
     servers: 'MCP servery',
     serversIntro: 'Skippy umí používat i nástroje služeb, které mají MCP server. Co zapneš, to se modelu popisuje s každou otázkou. Odpověď je pak pomalejší a dražší, takže zapni jen to, co používáš.',
     toolsOn: 'Zapnuté nástroje: {}',
@@ -503,14 +514,16 @@ const TEXT = {
     keepServer: 'Nechat',
     addServer: 'Přidat server',
     serverName: 'Název',
+    serverUrlHint: 'Adresu s http:// používej jen doma, protože token se po ní posílá nešifrovaně.',
     serverToken: 'Token',
     serverTokenHint: 'Nech ho prázdný, pokud se do služby přihlašuješ přes prohlížeč, třeba do Todoistu nebo na Rohlík. Skippy tě tam pošle.',
     serverHeaders: 'Další hlavičky',
     serverHeadersHint: 'Jen pro servery s jiným přihlášením. Každá na svůj řádek jako Název: hodnota.',
     connect: 'Připojit',
     connecting: 'Připojuji…',
-    connectHint: 'Poprvé se aplikace Pebble může zeptat, jestli má připojení povolit. Povol ho a klepni na Připojit ještě jednou. U přihlášení přes prohlížeč se může zeptat dvakrát.',
+    connectHint: 'Poprvé musí připojení povolit aplikace Pebble. Klepni na Review v liště, která se objeví, nebo na štít vpravo nahoře, povol připojení a klepni na Připojit ještě jednou. U přihlášení přes prohlížeč to může být potřeba dvakrát.',
     signInTo: 'Přihlášení: {}',
+    signInWho: 'Přihlásíš se na {}. K tomu účtu pak získá přístup server {}.',
     signInOpen: 'Otevři přihlašovací stránku a přihlas se.',
     signInCopy: 'Prohlížeč pak ukáže stránku, která se nenačte. Tak to má být. Zkopíruj celou její adresu.',
     signInPaste: 'Vrať se sem a adresu vlož níž.',
@@ -522,21 +535,23 @@ const TEXT = {
     signedOut: 'Přihlášení už neplatí.',
     signInAgain: 'Přihlásit znovu',
     privacy: 'Soukromí',
-    privacyText: 'Klíč, přihlášení k MCP serverům i poslední konverzace jsou uložené v tomhle telefonu uvnitř aplikace Pebble a nejsou zašifrované. Řeč převádí na text aplikace Pebble, obvykle přes svou cloudovou službu. Text otázky pak jde rovnou k poskytovateli, kterého si vybereš, a s ním i seznam tvých pluginů a nástrojů a to, co zjistí ony a hodinky, třeba události z kalendáře. Skippy žádný vlastní server nemá.',
-    start: 'Než se poprvé zeptáš',
-    startSpeech: 'V nastavení aplikace Pebble najdi Speech Recognition a u Spoken Language vyber jazyk, kterým mluvíš.',
-    startButton: 'Dej aplikaci Skippy na některé tlačítko rychlého spuštění (Quick Launch). Když ho podržíš, Skippy začne hned poslouchat.',
+    privacyText: 'Skippy nemá žádný vlastní server a jeho autor od tebe žádná data nedostává. Řeč převádí na text aplikace Pebble, ve výchozím nastavení přes cloudovou službu. Text otázky jde rovnou k poskytovateli, kterého si vybereš, a s ním i tvoje časovače, budíky a připomínky, seznam tvých pluginů a nástrojů a to, co k odpovědi zjistí ony a hodinky, třeba události z kalendáře, tvoje poloha nebo na Androidu oznámení. Pluginy a MCP servery dostanou to, o co je požádáš, a frankfurter.dev dvojici měn, kterou převádíš.',
+    privacyStored: 'Klíče, přihlášení k MCP serverům a poslední konverzace jsou uložené v aplikaci Pebble v tomhle telefonu. Nejsou zašifrované a může je obsahovat i záloha telefonu. Konverzace tam zůstane, dokud Skippy neodpoví na otázku v nové. Ta začíná nejpozději pět minut po poslední odpovědi. Když Skippyho v aplikaci Pebble odebereš, z telefonu se to všechno smaže.',
+    start: 'Jak se zeptat',
+    startAsk: 'Otevři Skippyho na hodinkách a stiskni Select. Zeptej se a stiskni Select znovu.',
+    startSpeech: 'Když ti nerozumí: aplikace Pebble, Settings, Speech Recognition, Spoken Language.',
+    startButton: 'Pro rychlý přístup: aplikace Pebble, Settings, Watch, Quick Launch. U některého tlačítka s Hold vyber Skippyho. Když ho pak na hodinkách podržíš, začne Skippy hned poslouchat.',
     colours: ['Korálová', 'Oranžová', 'Žlutá', 'Zelená', 'Azurová', 'Modrá', 'Levandulová', 'Fialová', 'Růžová', 'Malinová'],
     // The phone code sends these in English; one that is missing here is shown as it came.
     notes: {
-      'smartest': 'nejchytřejší',
+      'smartest, costs the most': 'nejchytřejší, ale nejdražší',
       'balanced': 'vyvážený',
       'fastest and cheapest': 'nejrychlejší a nejlevnější',
       'fast and cheap': 'rychlý a levný',
       'smarter': 'chytřejší',
       'fast': 'rychlý',
       'cheap': 'levný',
-      'fastest, has a free tier': 'nejrychlejší, dá se používat i zdarma'
+      'fastest, needs a key with billing': 'nejrychlejší, klíč musí mít zapnuté placení'
     }
   }
 };
@@ -771,7 +786,7 @@ function render() {
   $('page').hidden = false;
 
   options('providers', v.providers.map((item) =>
-    [item.id, item.id === 'custom' ? t('custom') : item.name, item.hasKey ? t('keySaved') : '']));
+    [item.id, item.id === 'custom' ? t('custom') : item.name, [item.hasKey ? t('keySaved') : '', item.canSearch || item.needsUrl ? '' : t('noSearch')].filter(Boolean).join(', ')]));
   check('providers', v.provider);
   $('details').hidden = !p;
   if (p) renderProvider(v, p);
@@ -797,6 +812,9 @@ function render() {
   $('signIn').hidden = !v.signIn;
   $('adding').hidden = Boolean(v.signIn);
   $('signInName').textContent = v.signIn ? t('signInTo', v.signIn.name) : '';
+  let signInAt = v.signIn && v.signIn.url;
+  try { signInAt = new URL(signInAt).host; } catch (error) { /* Not a real address, so all of it. */ }
+  $('signInWho').textContent = v.signIn ? t('signInWho', signInAt).replace('{}', () => v.signIn.host) : '';
 }
 
 function renderProvider(v, p) {

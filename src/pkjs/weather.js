@@ -106,10 +106,12 @@ function aheadMs(properties) {
 }
 
 // `day`, `from` and `to` are the place's own time.
-function hoursCard(properties, name, day, from, to, lang) {
+function hoursCard(properties, name, day, from, to, ctx) {
   const hours = [];
   for (let i = 0; i <= (to - from + 24) % 24; i += 1) {
     const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), from + i);
+    // The night the clocks go forward has no such hour.
+    if (at.getHours() !== (from + i) % 24) continue;
     const moment = new Date(at.getTime() - aheadMs(properties));
     const degrees = pointAt(properties.hourly_temperature, moment);
     if (moment.getTime() + HOUR_MS > Date.now() && typeof degrees === 'number') {
@@ -117,13 +119,15 @@ function hoursCard(properties, name, day, from, to, lang) {
     }
   }
   if (!hours.length) return undefined;
-  const step = Math.ceil(hours.length / MAX_HOURS);
+  // "12PM" is wider than "12 h".
+  const step = Math.ceil(hours.length / (ctx.hours12 ? MAX_HOURS - 1 : MAX_HOURS));
   const rows = hours.filter((one, index) => index % step === 0).map((one, index) => {
     // The worst of the hours it stands for, so that no rain is skipped. Sorted like that in CODES.
     const worst = hours.slice(index * step, (index + 1) * step).reduce((most, other) => Math.max(most, other.picture % UNKNOWN), 0);
-    return [hours.length > 3 ? `${one.at.getHours()} h` : dates.clockTime(one.at), worst || UNKNOWN, `${one.degrees}°`];
+    const time = dates.clockTime(one.at, ctx.hours12);
+    return [ctx.hours12 ? time.replace(':00 ', '') : hours.length > 3 ? `${one.at.getHours()} h` : time, worst || UNKNOWN, `${one.degrees}°`];
   });
-  return forecast([name, dates.dayName(day, lang)].filter(Boolean).join(', '), rows);
+  return forecast([name, dates.dayName(day, ctx.lang)].filter(Boolean).join(', '), rows);
 }
 
 // The model is told not to repeat the card, so it has to know what is on it.
@@ -156,7 +160,7 @@ function run(args, ctx) {
     const name = nameOf(instance);
     const ahead = aheadMs(properties);
     const card = last > first ? daysCard(properties, name, first, last, ctx.lang)
-      : (from !== null && hoursCard(properties, name, day || inDays(new Date(Date.now() + ahead), 0), from, to, ctx.lang)) || dayCard(properties, name, day, ctx.lang);
+      : (from !== null && hoursCard(properties, name, day || inDays(new Date(Date.now() + ahead), 0), from, to, ctx)) || dayCard(properties, name, day, ctx.lang);
     return {
       content: `${plugins.describe(instance)}\n${ahead ? 'These times are in the user\'s time zone, not in the place\'s own.\n' : ''}${shown(card, ahead)}`,
       card: card

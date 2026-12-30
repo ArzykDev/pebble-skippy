@@ -126,10 +126,10 @@ function boot(options) {
   phone.settle = async () => { for (let i = 0; i < 50; i += 1) await tick(); };
   let seq = 100;
   // Asks through the watch's own message and resolves with everything sent back for it.
-  phone.ask = async (text, clocks) => {
+  phone.ask = async (text, clocks, hours12) => {
     seq += 1;
     const from = phone.sent.length;
-    phone.emit('appmessage', { payload: { OP: 1, SEQ: seq, TEXT: text, CLOCKS: clocks || '' } });
+    phone.emit('appmessage', { payload: { OP: 1, SEQ: seq, TEXT: text, CLOCKS: clocks || '', HOURS12: hours12 ? 1 : 0 } });
     await phone.settle();
     return phone.sent.slice(from);
   };

@@ -109,6 +109,9 @@ test('alarm and reminder', async (t) => {
   assert.strictEqual(ctx.messages[1].KIND, 3);
   assert.strictEqual((await set('2027-01-01T18:00', true)).UNIT, 'pátek');
   assert.strictEqual((await set('2027-01-05T18:00', true)).UNIT, '5. 1.');
+  ctx.hours12 = true;
+  const cards = [await set('2026-12-29T19:30', false), await set('2026-12-30T00:05', false), await set('2027-06-30T12:00', false, 'en')];
+  assert.deepStrictEqual(cards.map((card) => [card.VALUE, card.UNIT]), [['7:30', 'PM'], ['12:05', 'AM, zítra'], ['12:00', 'PM, 2027-06-30']]);
 
   ctx.messages.length = 0;
   for (const at of ['2026-12-29T14:05', '2026-12-28T20:00', '2027-02-30T10:00', '2028-06-01T10:00', '2026-12-30T07:00Z', 'tomorrow', 7, undefined]) {

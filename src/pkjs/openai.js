@@ -13,6 +13,58 @@ function textOf(content) {
   return content || '';
 }
 
+// Adds a piece of a stream to what has come so far.
+function join(whole, piece) {
+  Object.keys(piece).forEach((name) => {
+    const value = piece[name];
+    if (value === null || value === undefined) return;
+    if (Array.isArray(value)) whole[name] = (whole[name] || []).concat(value);
+    else if (/^(content|reasoning|reasoning_content|refusal|arguments|text|summary)$/.test(name)) whole[name] = (whole[name] || '') + value;
+    // Some servers repeat the id and the name of a call empty in the pieces that follow.
+    else if (value !== '' || !whole[name]) whole[name] = value;
+  });
+  return whole;
+}
+
+// The reply from the chunks of a stream, as if it had come in one piece.
+function assembled(chunks) {
+  const reply = { choices: [] };
+  const message = { role: 'assistant', content: null };
+  const calls = [];
+  const open = {};
+  const details = [];
+  chunks.forEach((chunk) => {
+    if (chunk.error) reply.error = chunk.error;
+    const choice = (chunk.choices || [])[0] || {};
+    const delta = choice.delta || {};
+    (delta.tool_calls || []).forEach((piece) => {
+      const target = piece.function || {};
+      const known = open[piece.index];
+      // Some servers number every call 0, but each has its own id.
+      if (!known || (target.name && piece.id && piece.id !== known.id)) {
+        open[piece.index] = { type: 'function', function: { arguments: '' } };
+        calls.push(open[piece.index]);
+      }
+      const call = open[piece.index];
+      join(call.function, target);
+      join(call, Object.assign({}, piece, { index: null, function: null }));
+    });
+    // OpenRouter's, which some models want back.
+    (delta.reasoning_details || []).forEach((piece) => {
+      const before = details[details.length - 1];
+      const goesOn = before && before.type === piece.type && before.index === piece.index && piece.type !== 'reasoning.encrypted';
+      if (goesOn) join(before, piece);
+      else details.push(Object.assign({}, piece));
+    });
+    join(message, Object.assign({}, delta, { content: textOf(delta.content), tool_calls: null, reasoning_details: null }));
+    if (choice.finish_reason) reply.choices = [{ finish_reason: choice.finish_reason, message: message }];
+  });
+  if (calls.length) message.tool_calls = calls;
+  if (details.length) message.reasoning_details = details;
+  message.content = message.content || null;
+  return reply;
+}
+
 function parseCall(call) {
   const target = call.function || {};
   const parsed = { id: call.id, name: target.name };
@@ -40,6 +92,8 @@ function turn(config, conversation, tools, signal) {
     messages: system.concat(conversation.messages),
     [provider.maxTokensField]: 8000
   };
+  // Android gives up after 10 s without a word.
+  if (!conversation.streamOff) body.stream = true;
   if (definitions.length) body.tools = definitions;
   const effort = Object.keys(provider.effort).find((start) => config.model.indexOf(start) === 0);
   if (effort) body.reasoning_effort = provider.effort[effort];
@@ -52,14 +106,19 @@ function turn(config, conversation, tools, signal) {
     timeout: config.timeout,
     signal: signal
   }).then((response) => {
+    // OpenAI streams some models only to verified organizations.
+    if (response.status === 400 && body.stream && /stream/i.test(response.text)) {
+      conversation.streamOff = true;
+      return turn(config, conversation, tools, signal);
+    }
     if (response.status === 400 && search) {
       // OpenRouter documents its search tool for another endpoint; go on without it.
       conversation.searchOff = true;
       return turn(config, conversation, tools, signal);
     }
-    const reply = response.json;
-    const choice = reply && !reply.error && Array.isArray(reply.choices) && reply.choices[0];
-    if (response.status !== 200 || !choice || !choice.message) throw http.refusedBy(response, config.key);
+    const reply = response.json || assembled(http.events(response.text));
+    const choice = !reply.error && Array.isArray(reply.choices) && reply.choices[0];
+    if (response.status !== 200 || !choice || !choice.message) throw http.refusedBy({ status: response.status, json: reply }, config.key);
     const message = choice.message;
     if (message.refusal || choice.finish_reason === 'content_filter') throw http.failure(7);
     const calls = message.tool_calls || [];
