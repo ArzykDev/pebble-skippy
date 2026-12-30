@@ -53,27 +53,37 @@ There is no server of ours.
   is renewed only after a 401, one renewal at a time, and stored before it is used:
   with Todoist a refresh token works once, and using it again ends the sign-in. All
   of it needs https, so a server at home without it can only have a token.
-- **Rohlík** (tried on 2026-12-30) registers such a client only with a `localhost`
-  address, gives it a refresh token that can be used again, and access for 8 hours.
-  Removing a server only deletes the sign-in from the phone.
+- **Rohlík** (a Czech online grocery, tried on 2026-12-30) registers such a client only
+  with a `localhost` address, gives it a refresh token that can be used again, and
+  access for 8 hours.
+- **Removing a server** deletes its sign-in from the phone only. Skippy does not revoke
+  it at the service, and the README says where to do that.
 - **Cards** come from tools: weather, calendar, clock, currency and calculation
   bring their own. For everything else the model has `show_card`, a list or one
   large value. That call carries the text as well and ends the answer, so a card
   costs no extra round to the provider.
+- **Answers are streamed** by the provider and put together on the phone, which shows
+  only the finished text. An Android phone gives up a connection that is silent for ten
+  seconds, and a model that thinks first is silent for longer. A server that refuses
+  `stream` is asked again without it. A slow MCP tool can still run into the ten seconds.
+- **Reading has a limit:** after 100,000 characters from tools in one question, the rest
+  of the results are cut to 1000 bytes each and the model is told so. A mailbox or a
+  large home would otherwise cost the user real money with each round.
 - **Risky actions** wait for a button on the watch: those the plugin marks with
-  `requiresConfirmation` and those with a verb like unlock, delete, send or pay
-  in the name. The watch shows the arguments as they will be sent, the short ones
-  first. `destructive` alone does not ask: Home Assistant marks every scene with
-  it. Garage doors and gates ask too. Home Assistant opens them like blinds and
-  does not say which is which, so before anything opens `gates.js` looks up the
-  devices and goes by their names and rooms. The Pebble app hands over 200 at most;
-  in a larger home, or when they cannot be read, it asks about everything that is
-  not known to be harmless.
+  `requiresConfirmation` and those with a verb like unlock, delete, send, share or pay
+  in the name. The watch shows the arguments as they will be sent: who gets it and how
+  much first, then the short ones. `destructive` alone does not ask: Home Assistant
+  marks every scene with it. Garage doors and gates ask too. Home Assistant opens them
+  like blinds and does not say which is which, so before anything opens `gates.js` looks
+  up the devices and goes by their names and rooms. The Pebble app hands over 200 at
+  most; in a larger home, or when they cannot be read, it asks about everything that is
+  not known to be harmless. Turning a lock off unlocks it, so that asks as well.
 - **Risky MCP tools** go by the same verbs, also in an argument at any depth that says
   what to do (`action: "delete"`). One that controls things also asks when it is named
-  after a door or gate or is given a lock, door, gate or cover. `destructiveHint` alone does not ask, because Todoist has it on
-  finishing a task. An id in the question is replaced with the name it had in an
-  earlier reply.
+  after a door or gate or is given a lock, door, gate or cover. A tool that only runs
+  other tools goes by the name of the one inside. `destructiveHint` alone does not ask,
+  because Todoist has it on finishing a task. An id in the question is replaced with the
+  name it had in an earlier reply.
 - **Watches:** emery (Time 2) first, gabbro (Round 2) and flint (2 Duo) from the
   same code. The older microphone watches could follow. No aplite (no mic).
 - **Languages:** interface in Czech and English; answers in the language spoken.
@@ -89,16 +99,15 @@ There is no server of ours.
    the plugin cannot do. Sign-in with a token or headers.
 4. **0.4** recording starts without a delay, and the stone takes less work to
    draw. An own listening screen was tried and taken out again in **0.4.2**.
-5. **0.5** sign-in through the browser for MCP servers, in use with Rohlík and Todoist.
+5. **0.5** sign-in through the browser for MCP servers, tested with Rohlík and Todoist.
    **0.5.1** no more boxes for characters the watch lacks, and a calmer screen while
    tools run.
 6. **0.6** what is due next in the launcher. Says so when speech recognition is not
    available or the system has dropped a recording, keeps a recording when a later alarm
    is closed, and no longer loses a timer that ends just as Skippy closes or rings a
    short one late when it is repeated. **0.6.1** an alarm waits until a recording is over.
-
-Before publishing: Google's terms allow only its paid Gemini service in apps
-offered in the EEA, and the settings page mentions the free tier.
+7. **1.0** the first in the appstore. Streaming, 12-hour clocks, a first start that says
+   what to do, more actions that ask first, a privacy policy.
 
 ## Watch states
 
@@ -108,6 +117,9 @@ whole question.
 
 LISTEN is the system's voice window. Select ends the recording. So do 15 seconds,
 and on firmware newer than 4.48.4 also two seconds of silence.
+
+Once the phone has reported that something is missing (`READY` 0), HOME says to set
+Skippy up in the Pebble app, and Select says where instead of listening.
 
 Back cancels a running request. After a hold launch, Back on an answer or an
 error leaves the app; otherwise it returns to HOME. Select means "talk", and on
@@ -129,7 +141,7 @@ Watch to phone:
 
 | OP | Name | Fields |
 |---|---|---|
-| 1 | ASK | `SEQ`, `TEXT` the transcript, `CLOCKS` see below |
+| 1 | ASK | `SEQ`, `TEXT` the transcript, `CLOCKS` see below, `HOURS12` 1 when the watch has a 12-hour clock |
 | 2 | CANCEL | `SEQ` |
 | 3 | CLOCK_RESULT | `SEQ`, `KIND` 0 ok, 1 time already passed, 2 list full, 3 no such item |
 | 4 | CLOCKS | `CLOCKS` see below; at every start and after every change |
@@ -145,7 +157,7 @@ Phone to watch:
 | 10 | SETTINGS | `ORB` 0 stone, 1 bars, 2 sphere; `ACCENT` 0xRRGGBB; `DARK` 0/1; `LANG` 0 English, 1 Czech; `READY` 1 when the chosen provider can be asked (key or own address, and a model) |
 | 11 | STATUS | `SEQ`, `KIND` 1 thinking, 2 acting; `ICON` 0 none, 1 money, 2 calculation, 3 clock, 4 search, 5 calendar, 6 weather, 7 home; `TEXT` what (max 40 bytes), `DETAIL` where (max 40 bytes) |
 | 12 | ANSWER | `SEQ`, `MORE` 1 when the text is still being written; `TEXT` (max 1000 bytes, may be empty with `MORE` or a card), `CARD` 0 none, 1 value, 2 countdown, 3 list, 4 forecast; `CAPTION` (max 40 bytes), `VALUE` (max 20 bytes), `UNIT` (max 16 bytes), `ICON` weather beside the value, `WHEN` unix seconds for a countdown |
-| 13 | ERROR | `SEQ`, `KIND` 1 no key set, 2 no internet, 3 key refused, 4 out of credit or rate limited, 5 provider error, 6 took too long, 7 the model refused, 8 allow the connection on the phone; `TEXT` optional detail (max 100 bytes) |
+| 13 | ERROR | `SEQ`, `KIND` 1 not set up, 2 no internet, 3 key refused, 4 out of credit or rate limited, 5 provider error, 6 took too long, 7 the model refused, 8 allow the connection on the phone; `TEXT` optional detail (max 100 bytes) |
 | 14 | CLOCK_ADD | `SEQ`, `KIND` 1/2/3, `WHEN` unix seconds, `DURATION` seconds (timers), `TEXT` label (max 45 bytes) |
 | 15 | CLOCK_REMOVE | `SEQ`, `ID` item id, or 0 for all of `KIND` (0 = every kind) |
 | 16 | CONFIRM | `SEQ`, `ID` number of this confirmation, `TEXT` the question (max 40 bytes), `DETAIL` what it is about (max 160 bytes) |
@@ -165,7 +177,8 @@ Phone to watch:
   empty.
 - The rows of a forecast likewise: `day or hour<TAB>picture<TAB>high/low`, for hours
   without `/low`. The picture has the numbers of `ICON`. Up to five stand side by
-  side, more than three with small pictures; a longer forecast is a list.
+  side (four hours on a 12-hour watch), more than three with small pictures; a longer
+  forecast is a list.
 - `ICON` in ANSWER: 1 sun, 2 partly cloudy, 3 cloudy, 4 light rain, 5 heavy rain,
   6 light snow, 7 heavy snow, 8 rain and snow, 9 unknown.
 - The phone waits 30 s for CONFIRM_RESULT, then tells the model there was no
@@ -234,7 +247,7 @@ Page to phone (`Pebble.sendMessage("pkjs", …)`), each answered:
 | `{type:"setTools", server, tools:{name:bool}}` | the state |
 | `{type:"removeServer", server}` | the state |
 
-State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasKey,needsUrl,keyUrl,canSearch}], model, baseUrl, orb, accent, theme, lang, about, search, following:{accent,dark,lang}, plugins:[name], servers:[{id,name,host,signedOut,tools:[{name,title,hint,on}]}], signIn:{id,name,url}}`
+State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasKey,needsUrl,keyUrl,canSearch}], model, baseUrl, orb, accent, theme, lang, about, search, following:{accent,dark,lang}, plugins:[name], servers:[{id,name,host,signedOut,tools:[{name,title,hint,on}]}], signIn:{id,name,host,url}}`
 
 - `provider`: `anthropic`, `openrouter`, `gemini`, `openai`, `custom`; `model` and
   `baseUrl` belong to the chosen provider and are stored per provider.
@@ -242,5 +255,6 @@ State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasK
   `pebble`, `light`, `dark`. `lang`: `auto`, `cs`, `en`.
 - `about`: up to 500 characters the user wants the assistant to know (home town,
   currency, units). It goes into the system prompt.
-- `signIn` is the sign-in that waits to be finished, or null; `id` is the server's.
+- `signIn` is the sign-in that waits to be finished, or null; `id` and `host` are the
+  server's.
 - `following` is what "follow Pebble" currently resolves to.

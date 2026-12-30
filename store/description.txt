@@ -1,0 +1,34 @@
+Skippy answers your questions on your wrist. Hold a button, ask, and a stone skipping over water brings back a short answer in the language you asked in.
+
+WHAT IT DOES
+- Finds things on the web, if your AI provider offers a search
+- Converts currencies and units, and calculates
+- Sets timers, alarms and reminders. They ring even without the phone, and alarms and reminders show in your timeline
+- Shows the weather and your calendar
+- Uses the plugins you have in the Pebble app, for example to turn on lights in Home Assistant or add a task in Todoist
+- Uses your own MCP servers
+- Waits for a button press before it unlocks, deletes, sends or pays. It recognises these actions by their names, so it can miss an unusual one
+
+WHAT YOU NEED
+A Pebble Time 2, Pebble Round 2 or Pebble 2 Duo with firmware 4.44 or later.
+Your own key from an AI provider: Anthropic, OpenRouter, Google Gemini, OpenAI, or a server of your own with an OpenAI-compatible API. Skippy is free. You pay the provider for what you use, and that is separate from a ChatGPT or Claude subscription.
+
+SETTING IT UP
+1. Open Skippy's settings in the Pebble app, pick a provider, paste your key and press Test. The first time, the Pebble app has to allow the connection: tap Review in the bar that appears, allow it, then press Test again.
+2. Open Skippy on the watch, press Select and ask. Press Select again when you finish.
+3. If it mishears you, set your language in the Pebble app under Settings, Speech Recognition. To ask faster, put Skippy on a Quick Launch button and hold it.
+
+GOOD TO KNOW
+- AI can be wrong, so check what matters.
+- Skippy is for people aged 18 or over.
+- Tested on a Pebble Time 2 with an iPhone. Pebble Round 2 and Pebble 2 Duo have only been tried in the emulator, and Android not yet. If something does not work there, please tell me.
+- The menus are in English and Czech.
+
+PRIVACY
+Skippy has no server, and I get none of your data. The Pebble app turns your speech into text, by default through a cloud service. The text goes from your phone straight to the provider you picked, with what Skippy reads for the answer, such as your calendar.
+Privacy policy: https://github.com/ArzykDev/pebble-skippy/blob/main/PRIVACY.md
+
+ČESKY
+Skippy ti na hodinkách stručně odpoví na otázku, česky i v jiných jazycích. Umí počasí, kalendář, převody měn, časovače, budíky a připomínky, a přes pluginy třeba i světla v Home Assistantu nebo úkoly v Todoistu. Potřebuješ vlastní klíč od poskytovatele AI, kterému platíš přímo. Skippy je zdarma a má i české prostředí.
+
+The source code is on GitHub under the MIT licence. Icons from PebbleOS, Apache License 2.0.

@@ -1,14 +1,20 @@
 # Skippy
 
-A voice assistant for Pebble watches with a microphone and SDK 4.44: Pebble
-Time 2, Pebble Round 2 and Pebble 2 Duo. Hold a button, ask, and a stone
+<img src="store/emery_1_ask.gif" alt="Skippy on a Pebble Time 2 answers whether it will be nice this weekend" width="200">
+
+A voice assistant for Pebble watches with a microphone and firmware 4.44 or later:
+Pebble Time 2, Pebble Round 2 and Pebble 2 Duo. Hold a button, ask, and a stone
 skipping over water brings the answer.
 
 You bring your own key for Anthropic, OpenRouter, Google Gemini, OpenAI or any
-OpenAI-compatible server. The Pebble app turns your speech into text, usually
-through its cloud service, and the text goes from your phone straight to that
+OpenAI-compatible server. The Pebble app turns your speech into text, by default
+through a cloud service, and the text goes from your phone straight to that
 provider, along with the list of your plugins and tools and what they and the
-watch report. There is no Skippy server.
+watch report. Plugins and MCP servers get what you ask them for. There is no Skippy
+server. The [privacy policy](PRIVACY.md) has all of it.
+
+Tried on a Pebble Time 2 with an iPhone. The other two watches have only been tried
+in the emulator, and Android not at all.
 
 ## What it does
 
@@ -20,12 +26,14 @@ watch report. There is no Skippy server.
   and reminders also show in the timeline
 - [Plugins](https://developer.repebble.com/guides/plugins/preview/) installed in
   the Pebble app: what they know and what they can do, such as lights and locks
-  in Home Assistant or new tasks in Todoist. Unlocking, deleting,
-  sending, paying and opening a garage door or a gate wait for a button on the
-  watch. A door is known by its Czech or English name, such as "vrata" or
-  "gate". Blinds and other scenes and automations run at once
-- Your own [MCP servers](https://modelcontextprotocol.io), tool by tool. The same
-  risky things wait for a button on the watch
+  in Home Assistant or new tasks in Todoist
+- Your own [MCP servers](https://modelcontextprotocol.io), tool by tool
+- Risky things wait for a button on the watch: unlocking, deleting, sending, paying,
+  and opening a garage door or a gate. Skippy goes by the names of tools, actions
+  and doors, in English and for doors also in Czech ("gate", "vrata"), so it can miss
+  one with an unusual name. With the Home Assistant plugin, blinds and other scenes and
+  automations run at once; over an MCP server, moving blinds and locking a door can ask
+  too
 - Cards for the weather now, over several days or by the hour, for the calendar,
   and for any other list or value the model finds worth showing, such as which
   lights are on
@@ -37,18 +45,22 @@ watch report. There is no Skippy server.
 
 ## Setting it up
 
-1. Open Skippy's settings in the Pebble app, pick a provider and paste its key.
-2. In the Pebble app's settings, open Speech Recognition and set Spoken Language
-   to the language you speak.
-3. Put Skippy on a Quick Launch button. Holding it starts listening at once.
-   Press Select when you have finished speaking; the watch stops by itself after
-   15 seconds.
+1. Open Skippy's settings in the Pebble app, pick a provider, paste its key and press
+   Test. The first time, the Pebble app has to allow the connection: tap Review in the
+   bar that appears, or the shield at the top right.
+2. Open Skippy on the watch, press Select and ask. Press Select again when you have
+   finished speaking; the watch stops by itself after 15 seconds.
+3. If it mishears you, open Speech Recognition in the Pebble app's settings and set
+   Spoken Language to the language you speak. With Skippy on a Quick Launch button,
+   holding that button starts listening at once (Settings, Watch, Quick Launch, one of
+   the Hold buttons).
 4. For your home and tasks, install the Home Assistant and Todoist plugins from
    the Pebble app store and set them up. The Pebble app asks before Skippy first
    controls something. Reading does not always ask.
 
 The key, the sign-ins of MCP servers and the last conversation are stored
-unencrypted on the phone, inside the Pebble app.
+unencrypted on the phone, inside the Pebble app, and the phone's backup may contain
+them.
 
 ## MCP servers
 
@@ -71,8 +83,8 @@ Two servers to start with:
   cannot do. Useful tools are Find Tasks By Date, Find Tasks, Add Tasks, Complete
   Tasks and Reschedule Tasks. Instead of signing in through the browser you can use
   the token from todoist.com under Settings, Integrations, Developer.
-- Rohlík, `https://mcp.rohlik.cz/mcp`, searches the shop and fills the cart. Its terms
-  allow this only for your own shopping.
+- Rohlík, a Czech online grocery, `https://mcp.rohlik.cz/mcp`, searches the shop and
+  fills the cart. Its terms allow this only for your own shopping.
 
 What does not work: the old HTTP+SSE transport, services that sign in only apps they
 know or only when a tool is used, tools that ask something back, and pictures in
@@ -92,13 +104,13 @@ pebble install --emulator emery
 pebble install --cloudpebble    # a real watch
 ```
 
-[docs/design.md](docs/design.md) has the decisions, the messages between watch
-and phone, and what comes next.
+[docs/design.md](docs/design.md) has the decisions and the messages between watch
+and phone. `store/` has the text and pictures for the appstore.
 
-## Icons
+## Licence
 
-The money, clock, calendar, weather and check mark pictures are system icons from
-[PebbleOS](https://github.com/coredevices/PebbleOS), most of them converted to PDC
-from the SVG sources in `resources/icon-src/`. `bar_snooze.png` and `bar_dismiss.png` come from
-[Bobby](https://github.com/pebble-dev/bobby-assistant). Both projects are under
-Apache-2.0. Everything else is under the [MIT licence](LICENSE).
+The money, clock, calendar, weather, check mark, snooze and dismiss pictures are
+system icons from [PebbleOS](https://github.com/coredevices/PebbleOS), under the
+[Apache License 2.0](LICENSE-APACHE). The first four were changed: they are converted to
+PDC from the SVG sources in `resources/icon-src/`. Everything else, also `home.svg`, is
+under the [MIT licence](LICENSE).
