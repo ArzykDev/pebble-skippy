@@ -84,7 +84,7 @@ static void prv_close(ClickRecognizerRef recognizer, void *context) {
     return;
   }
   prv_quiet();
-  if (launch_reason() == APP_LAUNCH_WAKEUP) {
+  if (launch_reason() == APP_LAUNCH_WAKEUP && ui_home() && !clock_soon()) {
     exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);
     window_stack_pop_all(true);
   } else {
@@ -93,7 +93,7 @@ static void prv_close(ClickRecognizerRef recognizer, void *context) {
 }
 
 static void prv_leave(void *context) {
-  if (!ui_idle()) return;
+  if (!ui_idle() || clock_soon()) return;
   exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);
   window_stack_pop_all(true);
 }

@@ -32,6 +32,8 @@
 #define S_E_ALLOW tr("Allow it on your phone", "Povol to v telefonu")
 #define S_E_ALLOW_HINT tr("The Pebble app is asking. Then press Select.", "Aplikace Pebble se ptá. Pak stiskni Select.")
 #define S_E_DICTATION tr("Didn't catch that", "Nerozuměl jsem")
+#define S_E_VOICE tr("Speech recognition is not available", "Rozpoznávání řeči není k dispozici")
+#define S_E_VOICE_HINT tr("Check it in the Pebble app.", "Zkontroluj ho v aplikaci Pebble.")
 #define S_E_RETRY tr("Press Select to try again.", "Stiskni Select a zkus to znovu.")
 
 static inline const char *day_name(int weekday) {

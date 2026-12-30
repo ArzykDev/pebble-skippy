@@ -29,7 +29,8 @@ watch report. There is no Skippy server.
 - Cards for the weather now, over several days or by the hour, for the calendar,
   and for any other list or value the model finds worth showing, such as which
   lights are on
-- A home screen with what is due next and the last answer
+- A home screen with what is due next and the last answer. The app menu shows what is
+  due next under Skippy's name, and a timer counts down there
 - Follow-up questions for five minutes, then a fresh start
 - Three looks (Stone, Bars, Sphere), accent colour and dark mode taken from the
   watch, interface in English and Czech

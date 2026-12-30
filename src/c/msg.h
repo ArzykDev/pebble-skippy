@@ -7,7 +7,7 @@ typedef enum { CARD_NONE, CARD_VALUE, CARD_COUNTDOWN, CARD_LIST, CARD_FORECAST }
 typedef enum {
   ERR_NO_PHONE = 0,  // found out by the watch itself, never sent
   ERR_NO_KEY, ERR_INTERNET, ERR_KEY, ERR_CREDIT, ERR_PROVIDER, ERR_SLOW, ERR_REFUSED, ERR_ALLOW,
-  ERR_DICTATION = 20,
+  ERR_DICTATION = 20, ERR_VOICE,
 } ErrorKind;
 
 typedef struct {

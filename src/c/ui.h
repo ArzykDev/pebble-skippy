@@ -8,4 +8,8 @@ void ui_listen(void);
 void ui_set_icon(MsgIcon icon);
 // Home is on the screen and nothing covers it.
 bool ui_idle(void);
+// The same, but something may cover it.
+bool ui_home(void);
+// Tells the launcher what is due next.
+void ui_glance(void);
 MsgHandlers ui_handlers(void);

@@ -6,6 +6,8 @@
 #define PER_KEY 4         // a persist key holds 256 bytes
 #define WAKEUPS 8         // what PebbleOS lets one app have
 #define LATE_S 3600       // an item found later than this is dropped instead of rung
+#define CLOSE_S 2         // the end of the app takes less, and a wakeup during it is lost
+#define SPACING_S 30      // what PebbleOS keeps between two wakeups
 
 static ClockItem s_items[CLOCK_MAX];
 static int s_count;
@@ -21,7 +23,7 @@ static void prv_arm(void) {
   time_t now = time(NULL);
   wakeup_cancel_all();
   for (int i = 0, armed = 0; i < s_count && armed < WAKEUPS; i++) {
-    time_t at = s_items[i].when > now ? s_items[i].when : now + 1;
+    time_t at = s_items[i].when > now + CLOSE_S ? s_items[i].when : now + CLOSE_S;
     if (wakeup_schedule(at, s_items[i].id, true) >= 0) armed++;
   }
   if (s_timer) app_timer_cancel(s_timer);
@@ -50,6 +52,8 @@ static void prv_remove_at(int index) {
 
 static void prv_due(void *context) {
   s_timer = NULL;
+  // The last window is gone: nobody would hear it, and clock_close arms it again.
+  if (!window_stack_get_top_window()) return;
   time_t now = time(NULL);
   while (s_count && s_items[0].when <= now) {
     ClockItem item = s_items[0];
@@ -113,6 +117,14 @@ ClockResult clock_remove(int id, int kind) {
   if (s_count == before) return CLOCK_MISSING;
   prv_save();
   return CLOCK_OK;
+}
+
+void clock_close(void) {
+  if (s_count && s_items[0].when <= time(NULL) + CLOSE_S) prv_arm();
+}
+
+bool clock_soon(void) {
+  return s_count && s_items[0].when < time(NULL) + SPACING_S;
 }
 
 int clock_count(void) {

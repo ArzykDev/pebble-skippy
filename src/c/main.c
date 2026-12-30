@@ -22,4 +22,7 @@ int main(void) {
   ui_push();
   if (launch_get_quick_launch_action() == APP_QUICK_LAUNCH_ACTION_HOLD) ui_listen();
   app_event_loop();
+  // Once and at the end, because the system refuses a second one within the same second.
+  ui_glance();
+  clock_close();
 }

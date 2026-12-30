@@ -29,7 +29,10 @@ There is no server of ours.
   fresh. No history screen.
 - **Timers and alarms live on the watch**, so they ring without the phone.
 - **PebbleOS first:** what the system already has a place for goes there. Alarms
-  and reminders are also pins in the timeline; Skippy still does the ringing.
+  and reminders are also pins in the timeline; Skippy still does the ringing. Its row
+  in the launcher (app glance) says what is due next. The launcher counts timers down
+  and moves on to the next item by itself, so Skippy writes the row only when it closes.
+  After a change of time zone the hour there is the old one until Skippy is opened again.
 - **Plugins:** every action of every installed plugin is a tool, and one tool
   reads their sources. Nothing is written for a particular plugin except the
   weather and calendar cards.
@@ -89,6 +92,10 @@ There is no server of ours.
 5. **0.5** sign-in through the browser for MCP servers, in use with Rohlík and Todoist.
    **0.5.1** no more boxes for characters the watch lacks, and a calmer screen while
    tools run.
+6. **0.6** what is due next in the launcher. Says so when speech recognition is not
+   available or the system has dropped a recording, keeps a recording when a later alarm
+   is closed, and no longer loses a timer that ends just as Skippy closes or rings a
+   short one late when it is repeated.
 
 Before publishing: Google's terms allow only its paid Gemini service in apps
 offered in the EEA, and the settings page mentions the free tier.

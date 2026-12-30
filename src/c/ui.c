@@ -186,12 +186,16 @@ static void prv_flatten(char *text, bool forecast) {
   *to = '\0';
 }
 
+static const char *prv_name(const ClockItem *item) {
+  return item->label[0] ? item->label : item->kind == CLOCK_TIMER ? S_TIMER : item->kind == CLOCK_ALARM ? S_ALARM : S_REMINDER;
+}
+
 static void prv_card_texts(const HomeCard *card, char *title, size_t title_size, char *value, size_t value_size, char *sub, size_t sub_size) {
   sub[0] = value[0] = '\0';
   switch (card->kind) {
     case HOME_CLOCK: {
       const ClockItem *item = card->item;
-      copy_text(title, item->label[0] ? item->label : item->kind == CLOCK_TIMER ? S_TIMER : item->kind == CLOCK_ALARM ? S_ALARM : S_REMINDER, title_size);
+      copy_text(title, prv_name(item), title_size);
       if (item->kind == CLOCK_TIMER) {
         prv_countdown(item->when, value, value_size);
         return;
@@ -338,6 +342,7 @@ static const char *prv_error_title(void) {
     case ERR_REFUSED: return S_E_REFUSED;
     case ERR_ALLOW: return S_E_ALLOW;
     case ERR_DICTATION: return S_E_DICTATION;
+    case ERR_VOICE: return S_E_VOICE;
     default: return S_E_PROVIDER;
   }
 }
@@ -350,6 +355,7 @@ static const char *prv_error_detail(void) {
     case ERR_CREDIT: return S_E_CREDIT_HINT;
     case ERR_REFUSED: return "";
     case ERR_ALLOW: return S_E_ALLOW_HINT;
+    case ERR_VOICE: return S_E_VOICE_HINT;
     case ERR_PROVIDER: return s_error_text[0] ? s_error_text : S_E_RETRY;
     default: return S_E_RETRY;
   }
@@ -613,8 +619,13 @@ static void prv_show_bar(bool show) {
   window_set_click_config_provider(s_window, prv_clicks);
 }
 
+// A countdown that has run out has nothing left to show, so it counts as home.
+static bool prv_run_out(View view) {
+  return view == VIEW_ANSWER && s_answer.card.card == CARD_COUNTDOWN && s_answer.card.when <= time(NULL);
+}
+
 static void prv_show(View view) {
-  if (view == VIEW_ANSWER && s_answer.card.card == CARD_COUNTDOWN && s_answer.card.when <= time(NULL)) view = VIEW_HOME;
+  if (prv_run_out(view)) view = VIEW_HOME;
   s_view = view;
   // The ring window shares the orb and the tick with this one, which catches up when it appears again.
   if (window_stack_get_top_window() != s_window) return;
@@ -683,6 +694,9 @@ static void prv_dictated(DictationSession *session, DictationSessionStatus statu
     case DictationSessionStatusFailureConnectivityError:
       prv_show_error(connection_service_peek_pebble_app_connection() ? ERR_INTERNET : ERR_NO_PHONE, "");
       break;
+    case DictationSessionStatusFailureDisabled:
+      prv_show_error(ERR_VOICE, "");
+      break;
     default:
       prv_show_error(ERR_DICTATION, "");
       break;
@@ -693,6 +707,11 @@ void ui_listen(void) {
   msg_cancel();
   s_question[0] = '\0';
   prv_show(VIEW_LISTEN);
+  // Still going means that the system dropped its result (see prv_focus), and it would never start again.
+  if (s_dictation && dictation_session_stop(s_dictation) == DictationSessionStatusSuccess) {
+    dictation_session_destroy(s_dictation);
+    s_dictation = NULL;
+  }
   // Fails without a phone, so it is made when needed and not at launch.
   if (!s_dictation) s_dictation = dictation_session_create(sizeof(s_question), prv_dictated, NULL);
   if (!s_dictation) {
@@ -704,6 +723,11 @@ void ui_listen(void) {
   // Without a phone it only returns this and never calls back.
   DictationSessionStatus status = dictation_session_start(s_dictation);
   if (status != DictationSessionStatusSuccess) prv_dictated(s_dictation, status, NULL, NULL);
+}
+
+// The system drops a result that arrives just as a notification covers the app, and tells nobody.
+static void prv_focus(bool in_focus) {
+  if (in_focus && s_view == VIEW_LISTEN && window_stack_get_top_window() == s_window) prv_show_error(ERR_DICTATION, "");
 }
 
 // ------------------------------------------------------------ from the phone
@@ -934,6 +958,7 @@ static void prv_load(Window *window) {
   layer_add_child(root, s_canvas);
   prv_load_answer();
   prv_collect_cards();
+  app_focus_service_subscribe_handlers((AppFocusHandlers){ .did_focus = prv_focus });
 #ifdef PBL_TOUCH
   app_touch_navigation_enable(true);
   window_set_touch_bridge_disabled(window, true);
@@ -978,6 +1003,43 @@ void ui_push(void) {
   window_stack_push(s_window, true);
 }
 
+bool ui_home(void) {
+  return s_view == VIEW_HOME || prv_run_out(s_view);
+}
+
 bool ui_idle(void) {
-  return s_view == VIEW_HOME && window_stack_get_top_window() == s_window;
+  return ui_home() && window_stack_get_top_window() == s_window;
+}
+
+// ------------------------------------------------------------ the row in the launcher
+
+// The launcher shows the first of these that is not over yet. It works out what is in braces
+// itself, so a timer counts down there and "tomorrow" goes away at midnight.
+static void prv_glance(AppGlanceReloadSession *session, size_t limit, void *context) {
+  for (int i = 0; i < clock_count() && i < (int)limit; i++) {
+    const ClockItem *item = clock_get(i);
+    static char text[151], name[CLOCK_LABEL];
+    copy_text(name, prv_name(item), sizeof(name));
+    for (size_t at; name[at = strcspn(name, "{}\\")];) name[at] = ' ';
+    time_t when = item->when;
+    if (item->kind == CLOCK_TIMER) {
+      snprintf(text, sizeof(text), "{time_until(%ld)|format(>=1M:'%%T','0:%%0S')} %s", (long)when, name);
+    } else {
+      struct tm at = *localtime(&when);
+      char hour[10];
+      strftime(hour, sizeof(hour), clock_is_24h_style() ? "%H:%M" : "%I:%M %p", &at);
+      // shortcut: the day can be wrong for an hour when the clocks change, use mktime if that ever matters
+      long midnight = when - at.tm_hour * 3600 - at.tm_min * 60 - at.tm_sec;
+      snprintf(text, sizeof(text), "{time_until(%ld)|format(>1d:'%s %d.%d. ',>0S:'%s ','')}%s %s", midnight,
+               day_name(at.tm_wday), at.tm_mday, at.tm_mon + 1, S_TOMORROW, hour + (hour[0] == '0'), name);
+    }
+    app_glance_add_slice(session, (AppGlanceSlice){
+      .layout = { .icon = APP_GLANCE_SLICE_DEFAULT_ICON, .subtitle_template_string = text },
+      .expiration_time = when,
+    });
+  }
+}
+
+void ui_glance(void) {
+  app_glance_reload(prv_glance, NULL);
 }
