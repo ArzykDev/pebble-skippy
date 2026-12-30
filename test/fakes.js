@@ -18,7 +18,7 @@ function boot(options) {
     // What the user said about the Timeline permission. Without it a pin is lost without an error.
     timeline: 'granted',
     subscription: null,
-    // Returns {status, body, headers}, 'error', 'blocked' or 'hang'.
+    // Returns {status, body, headers, after}, 'error', 'blocked' or 'hang'. `after` is a promise to wait for.
     server: setup.server || (() => 'error'),
     // Returns the KIND of the CLOCK_RESULT for a clock message, or null to stay silent.
     clock: () => 0,
@@ -49,10 +49,10 @@ function boot(options) {
       this.record.headers[name] = value;
     }
     send(body) {
-      this.record.body = body && JSON.parse(body);
+      this.record.body = body && (/^[[{]/.test(body) ? JSON.parse(body) : Object.fromEntries(new URLSearchParams(body)));
       phone.requests.push(this.record);
       const reply = phone.server(this.record, phone.requests.length);
-      Promise.resolve().then(() => {
+      Promise.resolve(reply.after).then(() => {
         if (this.record.aborted || reply === 'hang') return;
         if (reply === 'error' || reply === 'blocked') {
           this._notAllowed = reply === 'blocked';

@@ -2,13 +2,14 @@
 // https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http
 const gates = require('./gates');
 const http = require('./http');
+const oauth = require('./oauth');
 const plugins = require('./plugins');
 const storage = require('./storage');
 
 const VERSION = '2026-07-28';
 // Servers up to this version want a handshake first, and most still do.
 const OLD_VERSION = '2025-11-25';
-const CLIENT = { name: 'Skippy', version: '0.4.2' };
+const CLIENT = { name: 'Skippy', version: '0.5.0' };
 const META = {
   'io.modelcontextprotocol/protocolVersion': VERSION,
   'io.modelcontextprotocol/clientInfo': CLIENT,
@@ -21,7 +22,8 @@ const FRESH_MS = 24 * 3600 * 1000;
 // Every tool that is on makes every question longer, so those of a larger server wait to be picked.
 const FEW_TOOLS = 20;
 
-// ---- servers: {id, name, url, headers, version, session, at, tools}
+// ---- servers: {id, name, url, headers, version, session, at, tools}, and after a sign-in through the browser
+// auth and signedOut
 
 const load = () => storage.read('servers') || [];
 
@@ -101,13 +103,37 @@ function refusal(server, response, reply) {
   else error.kind = reply || response.status >= 500 || response.status === 429 ? 'server' : 'notMcp';
   error.status = response.status;
   error.moved = moved;
+  error.challenge = response.header('WWW-Authenticate') || '';
   // The server may have done it, and something on the way lost the reply.
   error.lost = !reply && (response.status < 300 || response.status >= 500);
   return error;
 }
 
+const renewing = {};
+
+// Gives `server` a token in place of the one that was refused. What a token is renewed with may work only
+// once, so there is one renewal at a time, it is stored before anyone uses it, and Back does not stop it.
+function renew(server) {
+  const stored = load().find((one) => one.id === server.id) || server;
+  const take = (granted) => { Object.assign(server, { headers: granted.headers, auth: granted.auth }); };
+  // Another question was faster.
+  if (stored.headers.Authorization !== server.headers.Authorization) return Promise.resolve(take(stored));
+  if (!renewing[server.id]) {
+    const forget = () => { delete renewing[server.id]; };
+    renewing[server.id] = oauth.renew(stored.auth).then((granted) => {
+      update(server.id, (one) => Object.assign(one, granted, { signedOut: false }));
+      // A sign-in whose last step failed has a copy.
+      const pending = storage.read('signIn');
+      if (pending && pending.granted && pending.server.id === server.id) storage.write('signIn', Object.assign(pending, { granted: granted }));
+      return granted;
+    });
+    renewing[server.id].then(forget, forget);
+  }
+  return renewing[server.id].then(take);
+}
+
 function post(server, message, headers, limits) {
-  return http.request({
+  const send = () => http.request({
     method: 'POST',
     url: server.url,
     headers: Object.assign({
@@ -118,6 +144,7 @@ function post(server, message, headers, limits) {
     timeout: limits.timeout,
     signal: limits.signal
   });
+  return send().then((response) => (response.status === 401 && server.auth ? renew(server).then(send) : response));
 }
 
 let lastId = 0;
@@ -216,6 +243,7 @@ function adopt(server, listed) {
   const switches = server.switches || (server.switches = {});
   server.tools.forEach((tool) => { switches[tool.name] = tool.on; });
   server.at = Date.now();
+  server.signedOut = false;
   server.tools = listed.map((tool) => {
     const hints = tool.annotations || {};
     return {
@@ -233,13 +261,25 @@ function adopt(server, listed) {
   });
 }
 
+// Stores what `connect` found out about a server that is already there.
+const keep = (server, listed) => update(server.id, (stored) => {
+  Object.assign(stored, { url: server.url, version: server.version, session: server.session });
+  adopt(stored, listed);
+});
+
+// Whether only a new sign-in through the browser helps. The settings page offers one from then on.
+function isSignedOut(server, error) {
+  const isOut = !!server.auth && error.kind === 'signIn' && error.status !== 403;
+  if (isOut) update(server.id, (stored) => { stored.signedOut = true; });
+  return isOut;
+}
+
 // Servers change their tools now and then. This runs beside the first question of the day.
 function refresh() {
   load().filter((server) => Date.now() - server.at > FRESH_MS).forEach((server) => {
-    connect(server).then((listed) => update(server.id, (stored) => {
-      Object.assign(stored, { url: server.url, version: server.version, session: server.session });
-      adopt(stored, listed);
-    })).catch(() => console.log(`${server.name} is not available`));
+    connect(server).then((listed) => keep(server, listed)).catch((error) => {
+      console.log(`${server.name} is ${isSignedOut(server, error) ? 'signed out' : 'not available'}`);
+    });
   });
 }
 
@@ -316,7 +356,10 @@ function run(server, tool, args, ctx) {
     // It may have moved or changed, so look again at the next start.
     if (error.status >= 300 && error.status < 500) update(server.id, (stored) => { stored.at = 0; });
     if (error.kind === 8) throw new Error(`The user has not allowed this. Tell them to allow ${error.message} for Skippy in the Pebble app.`);
-    if (error.kind === 'signIn') throw new Error(`${server.name} refused the sign-in (${error.message}). Tell the user to add it again in Skippy's settings.`);
+    const isOut = isSignedOut(server, error);
+    if (isOut || (error.kind === 'signIn' && !server.auth)) {
+      throw new Error(`${server.name} refused the sign-in (${error.message}). Tell the user to ${isOut ? 'sign in to it' : 'add it'} again in Skippy's settings.`);
+    }
     if (!error.lost && error.kind !== 2 && error.kind !== 6) throw new Error(`${server.name}: ${error.message}`);
     throw new Error(`${server.name} did not answer.${tool.readOnly ? '' : ' It may have happened all the same: do not try again, tell the user to check.'}`);
   });
@@ -369,6 +412,7 @@ const state = () => load().map((server) => ({
   id: server.id,
   name: server.name,
   host: hostOf(server.url),
+  signedOut: !!server.signedOut,
   tools: server.tools.map((tool) => ({
     name: tool.name,
     title: tool.title,
@@ -389,7 +433,24 @@ function headersFrom(token, text) {
   return headers;
 }
 
-// Saves a server only once it has answered.
+// Without an answer from this host the phone may be online all the same.
+const notReached = (error) => { throw error.kind === 2 ? http.failure('away') : error; };
+
+// Saves a server only once it has answered, or prepares the sign-in it asks for.
+function open(server, random) {
+  return connect(server).then((listed) => {
+    // Cancelled or removed while its tools were on the way.
+    if (server.auth && (signingIn() || {}).id !== server.id) throw http.failure('wrongAddress');
+    const isKnown = load().some((one) => one.id === server.id);
+    if (!isKnown) adopt(server, listed);
+    if (!isKnown && !server.tools.length) throw http.failure('noTools');
+    if (!(isKnown ? keep(server, listed) : storage.write('servers', load().concat(server)))) throw new Error('Storage is full');
+  }, (error) => {
+    if (error.status !== 401 || Object.keys(server.headers).length) throw error;
+    return oauth.start({ id: server.id, name: server.name, url: server.url }, error.challenge, random);
+  }).catch(notReached);
+}
+
 function add(values) {
   const text = (name) => (typeof values[name] === 'string' ? values[name].trim() : '');
   const server = { id: String(Date.now()), name: text('name'), url: text('url'), tools: [] };
@@ -397,11 +458,30 @@ function add(values) {
   if (!/^https?:\/\/[^\s/]\S*$/i.test(server.url) || server.url.length > 1000) throw http.failure('url');
   if (!/^(Bearer\s+)?[\x21-\x7e]*$/i.test(text('token'))) throw http.failure('token');
   server.headers = headersFrom(text('token'), text('headers'));
-  return connect(server).then((listed) => {
-    adopt(server, listed);
-    if (!server.tools.length) throw http.failure('noTools');
-    if (!storage.write('servers', load().concat(server))) throw new Error('Storage is full');
-  }, (error) => { throw error.kind === 2 ? http.failure('away') : error; });
+  return open(server, values.random);
+}
+
+// ---- signing in through the browser
+
+// For the settings page, while one waits to be finished.
+function signingIn() {
+  const pending = storage.read('signIn');
+  return pending && { id: pending.server.id, name: pending.server.name, url: pending.url };
+}
+
+function signInAgain(id, random) {
+  const server = load().find((one) => one.id === id);
+  if (!server) throw http.failure('away');
+  return open({ id: id, name: server.name, url: server.url, headers: {}, tools: [] }, random);
+}
+
+const cancelSignIn = () => storage.write('signIn', null);
+
+function finishSignIn(address) {
+  return oauth.finish(address).catch(notReached).then((pending) => {
+    update(pending.server.id, (stored) => Object.assign(stored, pending.granted));
+    return open(Object.assign({ tools: [] }, pending.server, pending.granted));
+  }).then(cancelSignIn);
 }
 
 // `tools` maps names to true or false.
@@ -411,6 +491,9 @@ function choose(id, switches) {
   }));
 }
 
-const remove = (id) => storage.write('servers', load().filter((server) => server.id !== id));
+function remove(id) {
+  if ((signingIn() || {}).id === id) cancelSignIn();
+  return storage.write('servers', load().filter((server) => server.id !== id));
+}
 
-module.exports = { tools, refresh, state, add, choose, remove };
+module.exports = { tools, refresh, state, add, choose, remove, signingIn, signInAgain, finishSignIn, cancelSignIn };

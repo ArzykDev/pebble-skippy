@@ -45,6 +45,8 @@ const ERRORS = {
     token: 'That does not look like a token',
     headers: 'Each header goes on its own line as Name: value, without accents',
     signIn: 'The server refused the sign-in',
+    noSignIn: 'The server wants a token, or a sign-in that Skippy cannot do',
+    wrongAddress: 'That is not the address from this sign-in. Copy all of it, from localhost to the end',
     server: 'The server reported an error',
     notMcp: 'There is no MCP server that Skippy can use at this address',
     noTools: 'The server has no tools that Skippy can use',
@@ -67,6 +69,8 @@ const ERRORS = {
     token: 'Tohle nevypadá jako token',
     headers: 'Každá hlavička patří na svůj řádek jako Název: hodnota, bez diakritiky',
     signIn: 'Server přihlášení odmítl',
+    noSignIn: 'Server chce token, nebo přihlášení, které Skippy neumí',
+    wrongAddress: 'Tohle není adresa z tohohle přihlášení. Zkopíruj ji celou, od localhost až do konce',
     server: 'Server ohlásil chybu',
     notMcp: 'Na téhle adrese není MCP server, se kterým by si Skippy rozuměl',
     noTools: 'Server nemá žádné nástroje, které by Skippy uměl použít',
@@ -209,7 +213,8 @@ function state() {
     search: stored.search,
     following: following(),
     plugins: plugins.names(),
-    servers: mcp.state()
+    servers: mcp.state(),
+    signIn: mcp.signingIn()
   };
 }
 
@@ -293,6 +298,13 @@ function answer(request, changed) {
       return testModel(current);
     case 'addServer':
       return mcp.add(request).then(state);
+    case 'signIn':
+      return mcp.signInAgain(request.server, request.random).then(state);
+    case 'finishSignIn':
+      return mcp.finishSignIn(request.address).then(state);
+    case 'cancelSignIn':
+      if (!mcp.cancelSignIn()) throw new Error('Not saved');
+      return state();
     case 'setTools':
       if (!mcp.choose(request.server, request.tools || {})) throw new Error('Not saved');
       return state();

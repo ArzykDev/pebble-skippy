@@ -139,6 +139,7 @@ summary { padding: 11px 0; color: var(--act); font-weight: 600; touch-action: ma
 #server .text { margin-bottom: 14px; }
 #server .text + .hint { margin: -6px 0 14px; }
 ol { margin: 0; padding-left: 20px; }
+#signIn label { margin-top: 18px; }
 
 #lost { position: sticky; bottom: 12px; margin-top: 16px; padding: 14px 16px; border: 2px solid var(--bad); border-radius: 12px; background: var(--surface); }
 #loading { padding: 32px 0; text-align: center; }
@@ -266,6 +267,26 @@ ol { margin: 0; padding-left: 20px; }
     <h2 data-t="servers"></h2>
     <p class="hint" data-t="serversIntro"></p>
     <div id="servers"></div>
+    <form id="signIn" class="group" autocomplete="off" novalidate hidden>
+      <div class="part">
+        <span id="signInName" class="name"></span>
+        <ol>
+          <li data-t="signInOpen"></li>
+          <li data-t="signInCopy"></li>
+          <li data-t="signInPaste"></li>
+        </ol>
+        <div class="buttons"><button type="button" id="openSignIn" data-t="openSignIn"></button></div>
+        <p id="openError" class="note bad" role="status"></p>
+        <label class="name" for="address" data-t="address"></label>
+        <input id="address" class="text" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="localhost/skippy?code=…" aria-describedby="signInHint">
+        <div class="buttons">
+          <button id="finishSignIn" data-t="finishSignIn"></button>
+          <button type="button" id="cancelSignIn" data-t="cancelSignIn"></button>
+        </div>
+        <p id="signInResult" class="note" role="status"></p>
+        <p id="signInHint" class="hint note" data-t="signInHint"></p>
+      </div>
+    </form>
     <details id="adding" class="group">
       <summary data-t="addServer"></summary>
       <form id="server" class="part" autocomplete="off" novalidate>
@@ -384,12 +405,23 @@ const TEXT = {
     addServer: 'Add a server',
     serverName: 'Name',
     serverToken: 'Token',
-    serverTokenHint: 'If the server needs one. For Todoist, open todoist.com and go to Settings, Integrations, Developer. Signing in through a browser does not work yet.',
+    serverTokenHint: 'Leave this empty if you sign in to the service through the browser, as with Todoist or Rohlík. Skippy will take you there.',
     serverHeaders: 'Other headers',
     serverHeadersHint: 'Only for servers that sign you in some other way. One on each line, as Name: value.',
     connect: 'Connect',
     connecting: 'Connecting…',
-    connectHint: 'The first time, the Pebble app may ask whether to allow the connection. Allow it, then press Connect again.',
+    connectHint: 'The first time, the Pebble app may ask whether to allow the connection. Allow it, then press Connect again. If you sign in through the browser, it may ask twice.',
+    signInTo: 'Sign in to {}',
+    signInOpen: 'Open the sign-in page and sign in there.',
+    signInCopy: 'The browser then shows a page that does not load. That is how it should be. Copy the whole address of that page.',
+    signInPaste: 'Come back here and paste it below.',
+    openSignIn: 'Open the sign-in page',
+    address: 'Address of the page that did not load',
+    finishSignIn: 'Finish',
+    cancelSignIn: 'Cancel',
+    signInHint: 'Keep Skippy open on the watch. If it closes, open it and these settings again and go on with the same step. If the server refuses the sign-in, open the sign-in page again and copy the new address.',
+    signedOut: 'You are signed out.',
+    signInAgain: 'Sign in again',
     privacy: 'Privacy',
     privacyText: 'Your key, the sign-ins of your MCP servers and the last conversation are stored on this phone, inside the Pebble app, and they are not encrypted. The Pebble app turns your speech into text, usually through its cloud service. The text then goes straight to the provider you picked, along with the list of your plugins and tools and what they and your watch report, such as events in your calendar. There is no Skippy server.',
     start: 'Before your first question',
@@ -472,12 +504,23 @@ const TEXT = {
     addServer: 'Přidat server',
     serverName: 'Název',
     serverToken: 'Token',
-    serverTokenHint: 'Pokud ho server chce. Ten od Todoistu najdeš na todoist.com v nastavení, v části Integrace na kartě Vývojář. Přihlášení přes prohlížeč zatím nejde.',
+    serverTokenHint: 'Nech ho prázdný, pokud se do služby přihlašuješ přes prohlížeč, třeba do Todoistu nebo na Rohlík. Skippy tě tam pošle.',
     serverHeaders: 'Další hlavičky',
     serverHeadersHint: 'Jen pro servery s jiným přihlášením. Každá na svůj řádek jako Název: hodnota.',
     connect: 'Připojit',
     connecting: 'Připojuji…',
-    connectHint: 'Poprvé se aplikace Pebble může zeptat, jestli má připojení povolit. Povol ho a klepni na Připojit ještě jednou.',
+    connectHint: 'Poprvé se aplikace Pebble může zeptat, jestli má připojení povolit. Povol ho a klepni na Připojit ještě jednou. U přihlášení přes prohlížeč se může zeptat dvakrát.',
+    signInTo: 'Přihlášení: {}',
+    signInOpen: 'Otevři přihlašovací stránku a přihlas se.',
+    signInCopy: 'Prohlížeč pak ukáže stránku, která se nenačte. Tak to má být. Zkopíruj celou její adresu.',
+    signInPaste: 'Vrať se sem a adresu vlož níž.',
+    openSignIn: 'Otevřít přihlašovací stránku',
+    address: 'Adresa stránky, která se nenačetla',
+    finishSignIn: 'Dokončit',
+    cancelSignIn: 'Zrušit',
+    signInHint: 'Nech Skippyho na hodinkách otevřeného. Kdyby se zavřel, otevři ho i tohle nastavení znovu a pokračuj stejným krokem. Když server přihlášení odmítne, otevři přihlašovací stránku znovu a zkopíruj novou adresu.',
+    signedOut: 'Přihlášení už neplatí.',
+    signInAgain: 'Přihlásit znovu',
     privacy: 'Soukromí',
     privacyText: 'Klíč, přihlášení k MCP serverům i poslední konverzace jsou uložené v tomhle telefonu uvnitř aplikace Pebble a nejsou zašifrované. Řeč převádí na text aplikace Pebble, obvykle přes svou cloudovou službu. Text otázky pak jde rovnou k poskytovateli, kterého si vybereš, a s ním i seznam tvých pluginů a nástrojů a to, co zjistí ony a hodinky, třeba události z kalendáře. Skippy žádný vlastní server nemá.',
     start: 'Než se poprvé zeptáš',
@@ -596,6 +639,7 @@ function view() {
   const v = Object.assign({}, state);
   queue.forEach((m) => {
     if (m.type === 'removeServer') v.servers = v.servers.filter((s) => s.id !== m.server);
+    if (m.type === 'cancelSignIn' || (m.type === 'removeServer' && v.signIn && v.signIn.id === m.server)) v.signIn = null;
     if (m.type === 'setTools') {
       v.servers = v.servers.map((s) => s.id !== m.server ? s :
         { ...s, tools: s.tools.map((tool) => ({ ...tool, on: m.tools[tool.name] ?? tool.on })) });
@@ -750,6 +794,9 @@ function render() {
   count();
   $('plugins').textContent = (v.plugins || []).join(', ') || t('noPlugins');
   renderServers(v.servers || []);
+  $('signIn').hidden = !v.signIn;
+  $('adding').hidden = Boolean(v.signIn);
+  $('signInName').textContent = v.signIn ? t('signInTo', v.signIn.name) : '';
 }
 
 function renderProvider(v, p) {
@@ -938,6 +985,13 @@ function serverCard(server) {
   part.className = 'part';
   card.append(part);
   add(add(part, 'span', 'name', server.name), 'small', '', server.host);
+  const out = add(part, 'div', 'out', '');
+  add(out, 'p', 'bad', t('signedOut'));
+  button(add(out, 'div', 'buttons', ''), '', 'signInAgain', async (e) => {
+    if (await connect({ type: 'signIn', server: server.id, random: random() }, e.target, note)) moveOn(server.id);
+  });
+  const note = add(out, 'p', 'note', '');
+  note.setAttribute('role', 'status');
   const list = add(part, 'details', '', '');
   list.dataset.id = server.id;
   add(list, 'summary', '', '');
@@ -952,7 +1006,7 @@ function serverCard(server) {
     // A double tap must not answer a question nobody has read.
     if (Date.now() - askedAt < 500) return;
     push({ type: 'removeServer', server: server.id });
-    $('adding').firstElementChild.focus();
+    (view().signIn ? $('openSignIn') : $('adding').firstElementChild).focus();
   });
   button(end, 'asking', 'keepServer', () => askAbout(''));
   return card;
@@ -973,38 +1027,79 @@ function renderServers(servers) {
     card.querySelector('summary').textContent = on ? t('toolsOn', on + ' / ' + server.tools.length) : t('toolsNone');
     card.querySelectorAll('input').forEach((el, n) => { el.checked = server.tools[n].on; });
     card.querySelectorAll('.asking').forEach((el) => { el.hidden = removing !== server.id; });
+    card.querySelector('.out').hidden = !server.signedOut;
+    // Only one sign-in can wait.
+    card.querySelector('.out .buttons').hidden = Boolean(view().signIn);
   });
+}
+
+// The phone code has no good source of random numbers.
+const random = () => [...crypto.getRandomValues(new Uint8Array(48))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/** Sends what needs the server to answer; resolves to whether it worked. What went wrong goes to `note`. */
+async function connect(message, button, note) {
+  button.disabled = true;
+  note.className = 'note';
+  note.textContent = t('connecting');
+  // A change that still waits would be sent after this and undo it.
+  const reply = await drain() || !queue.length ? await ask(message, MODEL_MS) : null;
+  const isDone = Boolean(reply && reply.servers);
+  button.disabled = false;
+  note.className = 'note bad';
+  note.textContent = isDone ? '' : reason(reply);
+  if (isDone) state = reply;
+  // It may have worked all the same, now or the last time.
+  else push({ type: 'get' });
+  render();
+  return isDone;
+}
+
+function clearForms() {
+  $('server').reset();
+  $('signIn').reset();
+  ['connectResult', 'openError', 'signInResult'].forEach((id) => { $(id).textContent = ''; });
+  $('adding').open = false;
+}
+
+/** Goes to the sign-in that waits now, or else to the server. */
+function moveOn(id) {
+  const at = document.activeElement;
+  const el = state.signIn ? $('signIn') : $('servers').children[state.servers.findIndex((s) => s.id === id)];
+  clearForms();
+  // Someone may be writing elsewhere by now, and taking the focus would save half a key.
+  if (!el || (at.matches('.text') && !at.closest('#server, #signIn'))) return;
+  el.scrollIntoView({ block: 'nearest' });
+  (state.signIn ? $('openSignIn') : el.querySelector('summary')).focus();
 }
 
 $('server').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const before = (state.servers || []).map((s) => s.id);
-  const message = { type: 'addServer', name: $('serverName').value, url: $('serverUrl').value, token: $('serverToken').value, headers: $('serverHeaders').value };
-  $('connect').disabled = true;
-  $('connectResult').className = 'note';
-  $('connectResult').textContent = t('connecting');
-  const reply = await ask(message, MODEL_MS);
-  const added = Boolean(reply && reply.servers);
-  $('connect').disabled = false;
-  $('connectResult').className = 'note bad';
-  $('connectResult').textContent = added ? '' : reason(reply);
-  if (!added) {
-    // Without an answer it may be there all the same.
-    if (!reply || APP_ERROR.test(reply.error)) push({ type: 'get' });
-    return;
+  const message = { type: 'addServer', name: $('serverName').value, url: $('serverUrl').value, token: $('serverToken').value, headers: $('serverHeaders').value, random: random() };
+  // A new one comes last.
+  if (await connect(message, $('connect'), $('connectResult'))) moveOn((state.servers[state.servers.length - 1] || {}).id);
+});
+
+$('openSignIn').addEventListener('click', async () => {
+  const { url } = view().signIn;
+  $('openError').textContent = '';
+  try {
+    await Pebble.openUrl(url);
+  } catch (e) {
+    $('openError').textContent = t('linkError', url);
   }
-  state = reply;
-  // Someone may be writing elsewhere by now, and taking the focus would save half a key.
-  const at = document.activeElement;
-  const isElsewhere = at.matches('.text') && !$('server').contains(at);
-  $('server').reset();
-  $('adding').open = false;
-  render();
-  const card = $('servers').children[reply.servers.findIndex((s) => !before.includes(s.id))];
-  if (card && !isElsewhere) {
-    card.scrollIntoView({ block: 'nearest' });
-    card.querySelector('summary').focus();
-  }
+});
+$('signIn').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const { id } = view().signIn;
+  $('cancelSignIn').disabled = true;
+  const isDone = await connect({ type: 'finishSignIn', address: $('address').value }, $('finishSignIn'), $('signInResult'));
+  $('cancelSignIn').disabled = false;
+  if (isDone) moveOn(id);
+});
+$('cancelSignIn').addEventListener('click', () => {
+  push({ type: 'cancelSignIn' });
+  clearForms();
+  $('adding').firstElementChild.focus();
 });
 
 /* Look and answers. */

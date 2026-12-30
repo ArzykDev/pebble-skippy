@@ -33,12 +33,26 @@ There is no server of ours.
 - **Plugins:** every action of every installed plugin is a tool, and one tool
   reads their sources. Nothing is written for a particular plugin except the
   weather and calendar cards.
-- **MCP servers:** the user adds one with a token or headers, and picks the tools.
+- **MCP servers:** the user adds one with a token, headers or a sign-in through the
+  browser, and picks the tools.
   Every tool costs input tokens with each question (all of Todoist's about
   15,000), so a server with more than 20 starts with none on. The client speaks the
   protocol of 2026-07-28, without a handshake, and falls back to `initialize` and
   sessions for the versions before it. A server is saved only once it has answered.
   Back stops waiting for a tool, but a server of an older version still finishes it.
+- **Sign-in through the browser** (OAuth 2.1 as in MCP's authorization spec of
+  2026-07-28) works without a server of ours. `Pebble.oauth` is only for plugins, so
+  the browser ends on `http://localhost/skippy`, which does not load, and the user
+  copies that address into the settings page. Skippy registers itself with the
+  service as a public client, with PKCE. The random values come from the settings
+  page, because pkjs has no good source of them. What waits to be finished is
+  stored, because the settings page closes together with Skippy on the watch. A token
+  is renewed only after a 401, one renewal at a time, and stored before it is used:
+  with Todoist a refresh token works once, and using it again ends the sign-in. All
+  of it needs https, so a server at home without it can only have a token.
+- **Rohlík** (tried on 2026-12-30) registers such a client only with a `localhost`
+  address, gives it a refresh token that can be used again, and access for 8 hours.
+  Removing a server only deletes the sign-in from the phone.
 - **Cards** come from tools: weather, calendar, clock, currency and calculation
   bring their own. For everything else the model has `show_card`, a list or one
   large value. That call carries the text as well and ends the answer, so a card
@@ -72,11 +86,7 @@ There is no server of ours.
    the plugin cannot do. Sign-in with a token or headers.
 4. **0.4** recording starts without a delay, and the stone takes less work to
    draw. An own listening screen was tried and taken out again in **0.4.2**.
-5. **Later** sign-in through the browser (OAuth) for MCP servers. `Pebble.oauth`
-   is only for plugins so far. Possible without a server of ours: the browser
-   ends on a `http://localhost` address that does not load, and the user copies
-   it into the settings page. First to find out: whether Rohlík gives a client
-   without a secret a refresh token.
+5. **0.5** sign-in through the browser for MCP servers.
 
 Before publishing: Google's terms allow only its paid Gemini service in apps
 offered in the EEA, and the settings page mentions the free tier.
@@ -158,6 +168,7 @@ Phone to watch:
 src/pkjs/index.js      Pebble events, one running question, settings page messages
 src/pkjs/link.js       AppMessage queue, byte-safe text limits
 src/pkjs/mcp.js        MCP client, the user's servers and their tools
+src/pkjs/oauth.js      sign-in through the browser for MCP servers
 src/pkjs/storage.js    localStorage as JSON
 src/pkjs/settings.js   settings, follows the watch's accent, dark mode, language
 src/pkjs/agent.js      conversation store and the model/tool loop
@@ -185,7 +196,8 @@ emulator.
 Keys are stored in the app's own localStorage on the phone, unencrypted, and are
 only sent to the chosen provider. The settings page only ever learns that a key
 is set. The same goes for MCP servers: their address and headers stay on the phone
-side, and the page gets the host name.
+side, and the page gets the host name. Of a sign-in the page gets only the address to
+open, and it hands back the one the browser ended on.
 
 ## Settings page messages
 
@@ -198,11 +210,14 @@ Page to phone (`Pebble.sendMessage("pkjs", …)`), each answered:
 | `{type:"setKey", provider, key}` | the state (empty key removes it) |
 | `{type:"models"}` | `{models:[{id,name}]}` or `{error}` |
 | `{type:"test"}` | `{ok:true, text}` or `{error}` |
-| `{type:"addServer", name, url, token, headers}` | the state once the server has listed its tools, or `{error}`; `headers` is text, one `Name: value` to a line |
+| `{type:"addServer", name, url, token, headers, random}` | the state once the server has listed its tools, or with `signIn` when it wants a sign-in through the browser, or `{error}`; `headers` is text, one `Name: value` to a line; `random` is 96 hex digits |
+| `{type:"signIn", server, random}` | the same for a server that is already there and `signedOut` |
+| `{type:"finishSignIn", address}` | the state once the server has listed its tools, or `{error}`; `address` is where the browser ended |
+| `{type:"cancelSignIn"}` | the state |
 | `{type:"setTools", server, tools:{name:bool}}` | the state |
 | `{type:"removeServer", server}` | the state |
 
-State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasKey,needsUrl,keyUrl,canSearch}], model, baseUrl, orb, accent, theme, lang, about, search, following:{accent,dark,lang}, plugins:[name], servers:[{id,name,host,tools:[{name,title,hint,on}]}]}`
+State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasKey,needsUrl,keyUrl,canSearch}], model, baseUrl, orb, accent, theme, lang, about, search, following:{accent,dark,lang}, plugins:[name], servers:[{id,name,host,signedOut,tools:[{name,title,hint,on}]}], signIn:{id,name,url}}`
 
 - `provider`: `anthropic`, `openrouter`, `gemini`, `openai`, `custom`; `model` and
   `baseUrl` belong to the chosen provider and are stored per provider.
@@ -210,4 +225,5 @@ State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasK
   `pebble`, `light`, `dark`. `lang`: `auto`, `cs`, `en`.
 - `about`: up to 500 characters the user wants the assistant to know (home town,
   currency, units). It goes into the system prompt.
+- `signIn` is the sign-in that waits to be finished, or null; `id` is the server's.
 - `following` is what "follow Pebble" currently resolves to.

@@ -51,22 +51,33 @@ unencrypted on the phone, inside the Pebble app.
 
 ## MCP servers
 
-Add a server under MCP servers in Skippy's settings with its address and a token,
-or with headers of its own. Then switch on the tools you want. A server with up to
-20 tools starts with all of them on, a larger one with none, because every tool
-that is on is described to the model with every question.
+Add a server under MCP servers in Skippy's settings with its address. If it wants a
+token or headers of its own, fill them in too. Then switch on the tools you want. A
+server with up to 20 tools starts with all of them on, a larger one with none,
+because every tool that is on is described to the model with every question.
 
-Todoist's server can read and finish tasks, which its plugin cannot do. Its address
-is `https://ai.todoist.net/mcp`, and the token is on todoist.com under Settings,
-Integrations, Developer, which is easier to reach on a computer than on a phone.
-Good tools to start with are Find Tasks By Date, Find Tasks, Add Tasks, Complete
-Tasks and Reschedule Tasks.
+If the server wants you to sign in through the browser, leave the token empty and
+Skippy shows the steps. The browser ends on a `localhost` page that does not load.
+That is expected: copy its whole address and paste it into Skippy's settings. The
+address works once and only together with what Skippy has stored, so it is of no use
+to anyone else. Skippy renews the sign-in by itself, and offers to sign in again
+when the service has ended it. Removing a server deletes its sign-in from the phone.
+To end it at the service as well, look for connected apps in your account there.
 
-What does not work: servers that only let you sign in through a browser, such as
-Rohlík, the old HTTP+SSE transport, tools that ask something back, and pictures
-in replies. The model gets at most 120 tools in total, the plugins first. The
-list of a server's tools is read again once a day. To change an address or a
-token, remove the server and add it again.
+Two servers to start with:
+
+- Todoist, `https://ai.todoist.net/mcp`, can read and finish tasks, which its plugin
+  cannot do. Useful tools are Find Tasks By Date, Find Tasks, Add Tasks, Complete
+  Tasks and Reschedule Tasks. Instead of signing in through the browser you can use
+  the token from todoist.com under Settings, Integrations, Developer.
+- Rohlík, `https://mcp.rohlik.cz/mcp`, searches the shop and fills the cart. Its terms
+  allow this only for your own shopping.
+
+What does not work: the old HTTP+SSE transport, services that sign in only apps they
+know or only when a tool is used, tools that ask something back, and pictures in
+replies. The model gets at most 120 tools in total, the plugins first. The list of a
+server's tools is read again once a day. To change an address or a token, remove the
+server and add it again.
 
 ## Building
 
