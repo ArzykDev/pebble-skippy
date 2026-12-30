@@ -115,6 +115,8 @@ All strings are UTF-8. The watch's text fonts have Latin letters and few signs, 
 `×`, so `link.js` replaces what they lack by something that says the same (`1x`,
 `CO2`, `°C`). Emoji and other scripts go through unchanged: the system has fonts of
 their own for emoji, and a language pack may bring a script.
+The prompt also asks the model for plain characters, for symbols that have no such
+replacement.
 
 Watch to phone:
 
