@@ -376,6 +376,7 @@ const TEXT = {
     test: 'Test',
     testing: 'Asking the model…',
     testOk: 'It works. The model answered: “{}”',
+    testNoSearch: 'It works, but Google refused to search the web with this key. The model answered: “{}”',
     testFailed: 'It did not work: {}',
     testHint: 'The first time, the Pebble app has to allow the connection. Tap Review in the bar that appears, or the shield at the top right, allow it and press Test again.',
     noAnswer: 'No answer came back in time. Try again.',
@@ -395,6 +396,7 @@ const TEXT = {
     answers: 'Answers',
     search: 'Search the web',
     searchHint: 'For questions that need fresh information. The provider may charge extra for searching.',
+    searchRefused: 'Google refused to search with this key. That takes a key with billing and a model from Gemini 3 on. When it is sorted out, tap Test.',
     searchNo: 'Not available: this provider cannot search the web.',
     about: 'About you',
     aboutHint: 'Your town, home currency and units help. For example: “I live in Leeds, I pay in pounds and I want temperatures in Celsius.”',
@@ -480,6 +482,7 @@ const TEXT = {
     test: 'Vyzkoušet',
     testing: 'Ptám se modelu…',
     testOk: 'Funguje to. Model odpověděl: „{}“',
+    testNoSearch: 'Funguje to, ale Google s tímhle klíčem odmítl hledat na webu. Model odpověděl: „{}“',
     testFailed: 'Nefunguje to: {}',
     testHint: 'Poprvé musí připojení povolit aplikace Pebble. Klepni na Review v liště, která se objeví, nebo na štít vpravo nahoře, povol připojení a klepni na Vyzkoušet ještě jednou.',
     noAnswer: 'Odpověď nepřišla včas. Zkus to znovu.',
@@ -499,6 +502,7 @@ const TEXT = {
     answers: 'Odpovědi',
     search: 'Hledat na webu',
     searchHint: 'Pro otázky, které potřebují čerstvé informace. Poskytovatel si za hledání může účtovat zvlášť.',
+    searchRefused: 'Google s tímhle klíčem hledat odmítl. Chce k tomu klíč se zapnutým placením a model Gemini 3 nebo novější. Až to bude, klepni na Vyzkoušet.',
     searchNo: 'Nejde zapnout: tenhle poskytovatel hledat na webu neumí.',
     about: 'O tobě',
     aboutHint: 'Pomůže město, kde bydlíš, domácí měna a jednotky. Třeba: „Bydlím v Olomouci, platím v korunách a teploty chci ve stupních Celsia.“',
@@ -554,7 +558,8 @@ const TEXT = {
       'smarter': 'chytřejší',
       'fast': 'rychlý',
       'cheap': 'levný',
-      'fastest, needs a key with billing': 'nejrychlejší, klíč musí mít zapnuté placení'
+      'fastest, needs a key with billing': 'nejrychlejší, klíč musí mít zapnuté placení',
+      'smarter, needs a key with billing': 'chytřejší, klíč musí mít zapnuté placení'
     }
   }
 };
@@ -663,7 +668,7 @@ function view() {
         { ...s, tools: s.tools.map((tool) => ({ ...tool, on: m.tools[tool.name] ?? tool.on })) });
     }
     if (!m.values) return;
-    if ('provider' in m.values) Object.assign(v, { model: '', baseUrl: '' });
+    if ('provider' in m.values) Object.assign(v, { model: '', baseUrl: '', searchRefused: false });
     Object.assign(v, m.values);
   });
   return v;
@@ -807,7 +812,7 @@ function render() {
   const canSearch = Boolean(p && p.canSearch);
   $('search').disabled = !canSearch;
   $('search').checked = canSearch && Boolean(v.search);
-  $('searchHint').textContent = t(canSearch || !p ? 'searchHint' : 'searchNo');
+  $('searchHint').textContent = t(p && !canSearch ? 'searchNo' : v.search && v.searchRefused ? 'searchRefused' : 'searchHint');
   fill('about', v.about || '');
   count();
   $('plugins').textContent = (v.plugins || []).join(', ') || t('noPlugins');
@@ -959,8 +964,11 @@ $('test').addEventListener('click', async () => {
   if (run !== testRun) return;
   $('test').disabled = false;
   $('result').className = reply && reply.ok ? 'note' : 'note bad';
-  if (reply && reply.ok) $('result').textContent = t('testOk', reply.text);
-  else $('result').textContent = reason(reply) && t('testFailed', reason(reply));
+  if (reply && reply.ok) {
+    $('result').textContent = t(reply.noSearch ? 'testNoSearch' : 'testOk', reply.text);
+    // What is said about searching may have changed.
+    push({ type: 'get' });
+  } else $('result').textContent = reason(reply) && t('testFailed', reason(reply));
 });
 
 /* MCP servers. */

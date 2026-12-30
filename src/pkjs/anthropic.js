@@ -59,7 +59,7 @@ function assembled(events) {
 
 // One model call. Appends the reply to conversation.messages and resolves with either
 // {done: true, text, unfinished} or {done: false, calls: [{id, name, args, error}], searching}.
-// No calls means: just ask again.
+// No calls means: just ask again. Either may have `queries`, searches to show with the answer.
 function turn(config, conversation, tools, signal) {
   const requestHeaders = headers(config);
   const definitions = tools.map((tool) => ({

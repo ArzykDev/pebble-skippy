@@ -417,7 +417,7 @@ test('OpenAI and Gemini get the fields their models need', async () => {
   const bodyFor = async (provider, model) => {
     const phone = boot({
       plugins: [{ uuid: 'p', name: 'Phone', sources: [], actions: [{ name: 'ring', description: 'Ring.' }] }],
-      server: () => chat({ content: 'OK' }),
+      server: () => (provider === 'gemini' ? { body: { status: 'completed', steps: [] } } : chat({ content: 'OK' })),
       store: { keys: { [provider]: KEY }, settings: { provider, models: { [provider]: model } } }
     });
     await phone.ask('co');
@@ -427,9 +427,9 @@ test('OpenAI and Gemini get the fields their models need', async () => {
   assert.deepStrictEqual([luna.model, luna.reasoning_effort, 'max_tokens' in luna, luna.max_completion_tokens > 0], ['gpt-6-luna', 'none', false, true]);
   assert.ok(!('reasoning_effort' in await bodyFor('openai', 'gpt-6.2-sol')));
   const gemini = await bodyFor('gemini');
-  assert.deepStrictEqual([gemini.model, 'reasoning_effort' in gemini, gemini.max_tokens > 0], ['gemini-3.5-flash-lite', false, true]);
-  assert.ok(!gemini.tools.some((tool) => tool.type !== 'function'));
-  const ring = (body) => body.tools.find((tool) => tool.function.name === 'phone__ring').function;
+  assert.deepStrictEqual([gemini.model, gemini.generation_config], ['gemini-3.5-flash-lite', { max_output_tokens: 8000 }]);
+  assert.strictEqual((await bodyFor('gemini', 'gemini-3.8-flash')).generation_config.thinking_level, 'low');
+  const ring = (body) => body.tools.map((tool) => tool.function || tool).find((tool) => tool.name === 'phone__ring');
   assert.ok(!('parameters' in ring(gemini)), 'Gemini refuses an object without properties');
   assert.deepStrictEqual(ring(luna).parameters.properties, {});
 });

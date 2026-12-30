@@ -221,7 +221,8 @@ src/pkjs/settings.js   settings, follows the watch's accent, dark mode, language
 src/pkjs/agent.js      conversation store and the model/tool loop
 src/pkjs/providers.js  provider table (URL, default model, quirks)
 src/pkjs/anthropic.js  adapter: Anthropic Messages API
-src/pkjs/openai.js     adapter: Chat Completions (OpenRouter, Gemini, OpenAI, custom)
+src/pkjs/gemini.js     adapter: Google's Interactions API
+src/pkjs/openai.js     adapter: Chat Completions (OpenRouter, OpenAI, custom)
 src/pkjs/tools.js      own tools, and all tools on offer for a question
 src/pkjs/plugins.js    actions and sources of installed plugins as tools, permissions
 src/pkjs/gates.js      which garage doors and gates an action would open
@@ -256,7 +257,7 @@ Page to phone (`Pebble.sendMessage("pkjs", …)`), each answered:
 | `{type:"set", values:{…}}` | the state after saving; keys: `provider`, `model`, `baseUrl`, `orb`, `accent`, `theme`, `lang`, `about`, `search` |
 | `{type:"setKey", provider, key}` | the state (empty key removes it) |
 | `{type:"models"}` | `{models:[{id,name}]}` or `{error}` |
-| `{type:"test"}` | `{ok:true, text}` or `{error}` |
+| `{type:"test"}` | `{ok:true, text, noSearch}` or `{error}`; `noSearch` only when Gemini refused to search |
 | `{type:"addServer", name, url, token, headers, random}` | the state once the server has listed its tools, or with `signIn` when it wants a sign-in through the browser, or `{error}`; `headers` is text, one `Name: value` to a line; `random` is 96 hex digits |
 | `{type:"signIn", server, random}` | the same for a server that is already there and `signedOut` |
 | `{type:"finishSignIn", address}` | the state once the server has listed its tools, or `{error}`; `address` is where the browser ended |
@@ -264,7 +265,7 @@ Page to phone (`Pebble.sendMessage("pkjs", …)`), each answered:
 | `{type:"setTools", server, tools:{name:bool}}` | the state |
 | `{type:"removeServer", server}` | the state |
 
-State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasKey,needsUrl,keyUrl,canSearch}], model, baseUrl, orb, accent, theme, lang, about, search, following:{accent,dark,lang}, plugins:[name], servers:[{id,name,host,signedOut,tools:[{name,title,hint,on}]}], signIn:{id,name,host,url}}`
+State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasKey,needsUrl,keyUrl,canSearch}], model, baseUrl, orb, accent, theme, lang, about, search, searchRefused, following:{accent,dark,lang}, plugins:[name], servers:[{id,name,host,signedOut,tools:[{name,title,hint,on}]}], signIn:{id,name,host,url}}`
 
 - `provider`: `anthropic`, `openrouter`, `gemini`, `openai`, `custom`; `model` and
   `baseUrl` belong to the chosen provider and are stored per provider.
@@ -272,6 +273,9 @@ State: `{provider, providers:[{id,name,defaultModel,suggestions:[{id,note}],hasK
   `pebble`, `light`, `dark`. `lang`: `auto`, `cs`, `en`.
 - `about`: up to 500 characters the user wants the assistant to know (home town,
   currency, units). It goes into the system prompt.
+- `searchRefused`: Gemini searches only for keys with billing and says so just by
+  refusing the question. Skippy then asks again without the search, leaves the search
+  out for an hour and says so on the page. The test and a new key start over.
 - `signIn` is the sign-in that waits to be finished, or null; `id` and `host` are the
   server's.
 - `following` is what "follow Pebble" currently resolves to.

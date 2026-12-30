@@ -12,6 +12,8 @@ const MAX_QUESTIONS = 20;
 const MAX_ROUNDS = 8;
 // Characters from tools for one question: all of them are sent, and paid for, again with each step.
 const MAX_READ = 100000;
+// Bytes for what Google searched for.
+const MAX_SEARCHED = 120;
 const LEFT_OUT = '\nThe rest is left out, because too much was read for one question. Answer with what you have.';
 
 // Under a card, or after something was done, when the model fails before its last word.
@@ -94,6 +96,12 @@ function plain(text) {
     .trim();
 }
 
+// Google wants what it searched for shown with the answer. The watch cannot open its links.
+// https://aistudio.google.com/docs/terms#grounding-with-google-search
+function searchedFor(queries) {
+  return queries.length ? link.shorten(`Google: ${queries.slice(0, 5).join(', ').replace(/\s+/g, ' ')}`, MAX_SEARCHED) : '';
+}
+
 // The last conversation. Kept here as well, so that it goes on when storing it fails.
 let current;
 
@@ -101,10 +109,11 @@ let current;
 function openConversation(config, offered) {
   if (current === undefined) current = storage.read('conversation');
   const system = systemPrompt(config);
-  const signature = JSON.stringify([config.provider.id, config.baseUrl, config.model, config.search, offered]);
-  const goesOn = current && current.signature === signature && current.system === system &&
+  const signature = JSON.stringify([config.provider.id, config.baseUrl, config.model, config.wantsSearch, config.about, offered]);
+  const goesOn = current && current.signature === signature &&
     Date.now() - current.at < FOLLOW_UP_MS && current.questions < MAX_QUESTIONS;
-  if (goesOn) return Object.assign({}, current, { messages: current.messages.slice() });
+  // The prompt says whether there is a search, and with Gemini that can change on the way.
+  if (goesOn) return Object.assign({}, current, { system: system, messages: current.messages.slice() });
   return { signature: signature, system: system, messages: [], container: null, searchOff: false, questions: 0, at: 0 };
 }
 
@@ -128,6 +137,7 @@ function ask(question, config, send) {
   let acted = false;
   let searching = false;
   let read = 0;
+  let queries = [];
   // Whether the watch shows a request to the user, which must not stay there once it is over.
   let asking = false;
   const offered = tools.list();
@@ -136,8 +146,9 @@ function ask(question, config, send) {
   const sayThinking = () => say({ OP: link.OP.STATUS, KIND: 1, ICON: 0, TEXT: '', DETAIL: '' });
   const sayAnswer = (text, more) => {
     const message = Object.assign({ OP: link.OP.ANSWER, MORE: more, CARD: 0 }, card);
+    const searched = more ? '' : searchedFor(queries);
     // The rows of a list go in front of the text.
-    message.TEXT = link.shorten((message.ROWS || '') + text, 1000);
+    message.TEXT = link.shorten((message.ROWS || '') + text, 1000 - ctx.taken) + (text && searched && '\n\n') + searched;
     delete message.ROWS;
     say(message);
   };
@@ -146,6 +157,8 @@ function ask(question, config, send) {
     lang: config.lang,
     hours12: question.hours12,
     signal: signal,
+    // Bytes of the answer that are not for the text or the rows of a list.
+    get taken() { return queries.length ? MAX_SEARCHED + 2 : 0; },
     status: (text, detail, icon, isRequest) => {
       asking = !!isRequest;
       say({ OP: link.OP.STATUS, KIND: 2, ICON: icon, TEXT: text, DETAIL: detail });
@@ -208,6 +221,7 @@ function ask(question, config, send) {
 
   const round = (conversation, number) =>
     config.adapter.turn(config, conversation, offered, signal).then((reply) => {
+      queries = queries.concat(reply.queries || []);
       if (reply.done) return reply;
       if (number === MAX_ROUNDS) throw http.failure(5, 'Too many steps');
       if (!reply.calls.length) return round(conversation, number + 1);
@@ -259,4 +273,4 @@ function ask(question, config, send) {
   };
 }
 
-module.exports = { ask, plain };
+module.exports = { ask, plain, systemPrompt };

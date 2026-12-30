@@ -19,7 +19,7 @@ in the emulator, and Android not at all.
 ## What it does
 
 - Short answers in the language you ask in, with a web search when the provider
-  offers one
+  offers one (Google only for keys with billing)
 - Currency (daily rates from [Frankfurter](https://frankfurter.dev)), unit and
   other calculations, shown in large type
 - Timers, alarms and reminders that ring on the watch without the phone; alarms

@@ -4,12 +4,15 @@ const mcp = require('./mcp');
 const plugins = require('./plugins');
 const providers = require('./providers');
 const { read, write } = require('./storage');
-const anthropic = require('./anthropic');
-const openai = require('./openai');
+const adapters = { anthropic: require('./anthropic'), gemini: require('./gemini'), openai: require('./openai') };
 
 const ORBS = ['stone', 'bars', 'sphere'];
 const THEMES = ['pebble', 'light', 'dark'];
 const LANGS = ['auto', 'cs', 'en'];
+
+// How long a refused search is not tried again. Google allows it only with billing, but a paid key can
+// also just have run into a limit.
+const REFUSED_MS = 60 * 60 * 1000;
 
 // Display names of the accents the watch offers (libpebble3, TimelineColor).
 const BLUE = '#00AAFF';
@@ -147,6 +150,11 @@ function currentLang(stored) {
   return stored.lang === 'auto' ? following().lang : stored.lang;
 }
 
+function searchRefused(model) {
+  const refused = read('searchRefused');
+  return refused && refused.model === model ? refused : null;
+}
+
 // The key is in here: pass this to agent.js and the adapters only.
 function config() {
   const stored = load();
@@ -154,17 +162,25 @@ function config() {
   const key = (read('keys') || {})[provider.id] || '';
   const model = stored.models[provider.id] || provider.defaultModel;
   const baseUrl = stored.baseUrls[provider.id] || provider.baseUrl;
+  const refused = searchRefused(model);
+  const wantsSearch = stored.search && provider.canSearch;
   // A model on the user's own network may need no key.
   const reachable = provider.needsUrl ? !!baseUrl : !!key;
   return {
     provider: provider,
-    adapter: provider.kind === 'anthropic' ? anthropic : openai,
+    adapter: adapters[provider.kind],
     baseUrl: baseUrl,
     model: model,
     key: key,
     reachable: reachable,
     ready: reachable && !!model,
-    search: stored.search && provider.canSearch,
+    wantsSearch: wantsSearch,
+    search: wantsSearch && !(refused && Date.now() - refused.at < REFUSED_MS),
+    // For gemini.js, which finds out only from the reply. By then there may be another key.
+    searchRefused: (yes) => {
+      if ((read('keys') || {})[provider.id] !== key) return;
+      if (yes || read('searchRefused')) write('searchRefused', yes ? { model: model, at: Date.now() } : null);
+    },
     about: stored.about,
     lang: currentLang(stored),
     timeout: 75000
@@ -211,6 +227,7 @@ function state() {
     lang: stored.lang,
     about: stored.about,
     search: stored.search,
+    searchRefused: !!searchRefused(config().model),
     following: following(),
     plugins: plugins.names(),
     servers: mcp.state(),
@@ -268,13 +285,17 @@ function saveKey(provider, value) {
   if (key) keys[provider] = key;
   else delete keys[provider];
   if (!write('keys', keys)) throw new Error('Storage is full');
+  write('searchRefused', null);
 }
 
 function testModel(current) {
   if (!current.ready) throw http.failure(1);
   const conversation = { messages: [{ role: 'user', content: 'Reply with just the word OK.' }] };
-  return current.adapter.turn(Object.assign(current, { search: false }), conversation, [])
-    .then((reply) => ({ ok: true, text: String(reply.text || '').slice(0, 200) }));
+  // With Gemini this also finds out whether the key may search, which some models can do only without other tools.
+  const search = current.provider.kind === 'gemini' && current.wantsSearch;
+  const tools = search ? [{ name: 'nothing', description: 'Does nothing. Never call it.', schema: { properties: {} } }] : [];
+  return current.adapter.turn(Object.assign(current, { search: search }), conversation, tools)
+    .then((reply) => Object.assign({ ok: true, text: String(reply.text || '').slice(0, 200) }, search && !current.search && { noSearch: true }));
 }
 
 function answer(request, changed) {

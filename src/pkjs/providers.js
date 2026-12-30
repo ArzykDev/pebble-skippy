@@ -1,6 +1,6 @@
-// maxTokensField and effort are for openai.js. effort maps the start of a model id to the
-// reasoning_effort it gets: GPT-6 Luna takes tools in Chat Completions only without reasoning,
-// and Gemini Flash by default thinks for longer than a short answer needs.
+// maxTokensField is for openai.js. effort maps the start of a model id to how much it thinks: GPT-6
+// Luna takes tools in Chat Completions only without reasoning, and Gemini Flash by default thinks for
+// longer than a short answer needs.
 const list = [
   {
     id: 'anthropic',
@@ -38,17 +38,16 @@ const list = [
   {
     id: 'gemini',
     name: 'Google Gemini',
-    kind: 'openai',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    kind: 'gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     defaultModel: 'gemini-3.5-flash-lite',
     suggestions: [
       { id: 'gemini-3.5-flash-lite', note: 'fastest, needs a key with billing' },
-      { id: 'gemini-3.8-flash', note: 'smarter' }
+      { id: 'gemini-3.8-flash', note: 'smarter, needs a key with billing' }
     ],
     keyUrl: 'https://aistudio.google.com/apikey',
-    canSearch: false,
+    canSearch: true,
     needsUrl: false,
-    maxTokensField: 'max_tokens',
     effort: { 'gemini-3.8-flash': 'low' }
   },
   {

@@ -4,7 +4,7 @@ const { boot } = require('./fakes');
 
 const script = (...replies) => (request, number) => replies[Math.min(number, replies.length) - 1];
 const bootWith = (provider, server) => boot({
-  server, store: { keys: { [provider]: 'k' }, settings: { provider, search: provider !== 'gemini' } }
+  server, store: { keys: { [provider]: 'a-key' }, settings: { provider } }
 });
 const last = (messages) => messages[messages.length - 1];
 
@@ -149,9 +149,9 @@ test('OpenRouter: citation marks stay out of the answer, the tools and the conve
   assert.strictEqual(phone.requests[2].body.messages[4].content, answer);
 });
 
-test('Gemini: every call has the number 0, and its signature goes back', async () => {
+test('every call has the number 0, and what a provider hid in it goes back', async () => {
   const signature = { extra_content: { google: { thought_signature: 'c2ln' } } };
-  const phone = bootWith('gemini', script(
+  const phone = bootWith('openrouter', script(
     chunks(call(0, 'a', 'calculate', '{"expression":"1+1"}', signature), call(0, 'b', 'calculate', '{"expression":"2+2"}'), piece({ role: 'assistant' }, 'stop')),
     chunks(piece({ role: 'assistant', content: 'Hotovo.' }, 'stop'))
   ));
@@ -178,4 +178,157 @@ test('a provider that does not stream is asked once more, for the whole conversa
   await phone.ask('určitě?');
   assert.deepStrictEqual(phone.requests.map((request) => !!request.body.stream), [true, false, false]);
   assert.ok(phone.requests[1].body.tools.some((tool) => tool.type === 'openrouter:web_search'), 'the search stays on');
+});
+
+// ---- Gemini: https://aistudio.google.com/docs/streaming
+
+const gemini = (steps, status) => ({
+  body: [{ event_type: 'interaction.created', interaction: { id: '', status: 'in_progress' } }].concat(
+    ...steps.map(([step, ...deltas], index) => [
+      { event_type: 'step.start', index, step },
+      ...deltas.map((delta) => ({ event_type: 'step.delta', index, delta })),
+      { event_type: 'step.stop', index }
+    ]),
+    { event_type: 'interaction.completed', interaction: { id: '', status: status || 'completed' } }
+  ).map((event) => `event: ${event.event_type}\ndata: ${JSON.stringify(event)}\n\n`).join('') + 'event: done\ndata: [DONE]\n\n'
+});
+const said = (...parts) => [{ type: 'model_output' }].concat(parts.map((part) => ({ type: 'text', text: part })));
+const thought = [{ type: 'thought' }, { type: 'thought_signature', signature: 'c2ln' }];
+const searched = (id, ...queries) => [
+  [{ type: 'google_search_call', id, signature: '' }, { type: 'google_search_call', signature: 'czE=', arguments: { queries } }],
+  [{ type: 'google_search_result', call_id: id, signature: '' }, { type: 'google_search_result', signature: 'czI=', is_error: false }]
+];
+const wants = (id, name, ...parts) => [{ type: 'function_call', id, name, arguments: {} }].concat(parts.map((part) => ({ type: 'arguments_delta', arguments: part })));
+const offersSearch = (request) => (request.body.tools || []).some((tool) => tool.type === 'google_search');
+const freeKey = (request) => (offersSearch(request)
+  ? { status: 429, body: { error: { code: 'quota_exceeded', message: 'You exceeded your current quota' } } } : gemini([thought, said('Nevím.')]));
+
+test('Gemini: steps from a stream go back as they came, and the answer says what Google searched for', async () => {
+  const phone = bootWith('gemini', script(
+    gemini([thought, said('Podívám se.'), ...searched('s1', 'jak dlouho čaj', 'zelený čaj'), wants('f1', 'set_timer', '{"seconds": 6', '00}'), wants('f2', 'calculate', '{"expre')], 'requires_action'),
+    gemini([said('Zazvoním', ' za 10 minut.').concat({ type: 'text_annotation_delta', annotations: [{ type: 'url_citation', url: 'https://a.example' }] })])
+  ));
+  const sent = await phone.ask('jak dlouho čaj');
+  assert.deepStrictEqual([last(sent).OP, last(sent).TEXT, last(sent).CARD], [12, 'Zazvoním za 10 minut.\n\nGoogle: jak dlouho čaj, zelený čaj', 2]);
+  const [first, second] = phone.requests;
+  assert.strictEqual(first.url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
+  assert.deepStrictEqual([first.headers['x-goog-api-key'], first.body.store, first.body.stream, offersSearch(first)], ['a-key', false, true, true]);
+  assert.match(first.body.system_instruction, /Skippy/);
+  assert.deepStrictEqual(second.body.input.slice(1), [
+    { type: 'thought', signature: 'c2ln' },
+    { type: 'model_output', content: [{ type: 'text', text: 'Podívám se.' }] },
+    { type: 'google_search_call', id: 's1', signature: 'czE=', arguments: { queries: ['jak dlouho čaj', 'zelený čaj'] } },
+    { type: 'google_search_result', call_id: 's1', signature: 'czI=', is_error: false, result: [] },
+    { type: 'function_call', id: 'f1', name: 'set_timer', arguments: { seconds: 600 } },
+    { type: 'function_call', id: 'f2', name: 'calculate', arguments: {} },
+    ...second.body.input.slice(-2)
+  ]);
+  assert.deepStrictEqual(second.body.input.slice(-2).map((step) => [step.type, step.call_id, step.name, step.is_error]),
+    [['function_result', 'f1', 'set_timer', false], ['function_result', 'f2', 'calculate', true]]);
+  await phone.ask('díky');
+  assert.deepStrictEqual(phone.requests[2].body.input.slice(-2).map((step) => [step.type, step.content[0].text.split('\n').pop()]),
+    [['model_output', 'Zazvoním za 10 minut.'], ['user_input', 'díky']], 'the model does not see the line about Google');
+});
+
+test('Gemini: what it searched for is also under a card', async () => {
+  const phone = bootWith('gemini', script(gemini([...searched('s1', 'výška Sněžky'),
+    wants('f1', 'show_card', '{"title":"Sněžka","value":"1603","unit":"m"}')], 'requires_action')));
+  const answer = last(await phone.ask('jak vysoká je Sněžka'));
+  assert.deepStrictEqual([answer.OP, answer.CAPTION, answer.TEXT], [12, 'Sněžka', 'Google: výška Sněžky']);
+});
+
+test('Gemini: the line about Google fits under a long answer and a long list', async () => {
+  const long = gemini([...searched('s1', 'jak dlouho čaj '.repeat(20)), said('čaj '.repeat(400))]);
+  const list = JSON.stringify({ title: 'Čaje', text: '', rows: Array.from({ length: 20 }, (_, i) => ({ name: `${i} ${'x'.repeat(55)}` })) });
+  const listed = gemini([...searched('s1', 'čaje'), wants('f1', 'show_card', list)], 'requires_action');
+  for (const [reply, end] of [[long, /… *\n\nGoogle: jak dlouho čaj .*…$/], [listed, /\n\t\d+ more\nGoogle: čaje$/]]) {
+    const { TEXT } = last(await bootWith('gemini', () => reply).ask('co'));
+    assert.match(TEXT, end);
+    assert.ok(Buffer.byteLength(TEXT) <= 1000);
+  }
+});
+
+test('Gemini: a call without arguments', async () => {
+  for (const delta of [{ type: 'arguments_delta', arguments: '' }, { type: 'arguments_delta' }]) {
+    const phone = boot({
+      plugins: [{ uuid: 'p', name: 'Phone', sources: [], actions: [{ name: 'ring', description: 'Ring.' }] }],
+      server: script(gemini([[{ type: 'function_call', id: 'f1', name: 'phone__ring', arguments: {} }, delta]], 'requires_action'), gemini([said('Zvoní.')])),
+      store: { keys: { gemini: 'a-key' }, settings: { provider: 'gemini' } }
+    });
+    assert.strictEqual(last(await phone.ask('prozvoň mě')).TEXT, 'Zvoní.');
+    assert.strictEqual(phone.invoked.length, 1);
+  }
+});
+
+test('Gemini: a key that may not search is found out, and tried again later', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const phone = bootWith('gemini', freeKey);
+  assert.strictEqual((await phone.page({ type: 'get' })).searchRefused, false);
+  assert.strictEqual(last(await phone.ask('co je nového')).TEXT, 'Nevím.');
+  assert.deepStrictEqual(phone.requests.map((request) => [offersSearch(request), /no web search/.test(request.body.system_instruction)]), [[true, false], [false, true]]);
+  assert.strictEqual((await phone.page({ type: 'get' })).searchRefused, true);
+  await phone.ask('určitě?');
+  assert.strictEqual(phone.requests.length, 3, 'not asked for in vain');
+  assert.strictEqual(phone.requests[2].body.input.length, 4, 'the same conversation');
+  assert.match(phone.requests[2].body.system_instruction, /no web search/);
+  assert.deepStrictEqual(await phone.page({ type: 'test' }), { ok: true, text: 'Nevím.', noSearch: true });
+
+  t.mock.timers.tick(58 * 60 * 1000);
+  await phone.ask('a dál');
+  phone.server = () => gemini([said('Ano.')]);
+  t.mock.timers.tick(4 * 60 * 1000);
+  await phone.ask('a teď');
+  assert.ok(offersSearch(last(phone.requests)));
+  assert.strictEqual(last(phone.requests).body.input.length, 4, 'the conversation goes on over the end of the hour');
+  assert.strictEqual((await phone.page({ type: 'get' })).searchRefused, false);
+});
+
+test('Gemini: a limit is not taken for a key that may not search, nor an old key for a new one', async () => {
+  const paid = bootWith('gemini', (request, number) => (number === 2 ? freeKey(request)
+    : number === 1 ? gemini([...searched('s1', 'čaj'), wants('f1', 'calculate', '{"expression":"1+1"}')], 'requires_action') : gemini([said('Dva.')])));
+  assert.strictEqual(last(await paid.ask('co')).TEXT, 'Dva.\n\nGoogle: čaj');
+  await paid.ask('a dál');
+  assert.deepStrictEqual(paid.requests.map(offersSearch), [true, true, false, true]);
+
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const phone = bootWith('gemini', (request) => Object.assign({ after: gate }, freeKey(request)));
+  const tested = phone.page({ type: 'test' });
+  await phone.page({ type: 'setKey', provider: 'gemini', key: 'another' });
+  release();
+  assert.strictEqual((await tested).noSearch, true);
+  assert.strictEqual((await phone.page({ type: 'get' })).searchRefused, false);
+});
+
+test('Gemini: the test on the page asks for a search and another tool together, as a question does', async () => {
+  const old = bootWith('gemini', (request) => (offersSearch(request) && request.body.tools.length > 1
+    ? { status: 400, body: { error: { code: 'invalid_request', message: 'Not supported.' } } } : gemini([said('OK')])));
+  assert.deepStrictEqual(await old.page({ type: 'test' }), { ok: true, text: 'OK', noSearch: true });
+});
+
+test('Gemini: errors in a stream and out of it', async () => {
+  const failed = (code) => ({ body: `event: error\ndata: ${JSON.stringify({ event_type: 'error', error: { code, message: 'Proto.' } })}\n\n` });
+  const kinds = {};
+  for (const code of ['quota_exceeded', 'authentication', 'safety', 'api_error']) kinds[code] = last(await bootWith('gemini', () => failed(code)).ask('co')).KIND;
+  assert.deepStrictEqual(kinds, { quota_exceeded: 4, authentication: 3, safety: 7, api_error: 5 });
+  // Of a question refused as a whole Google leaves out the event_type: github.com/google/adk-python/issues/5169
+  const refused = (status, code) => ({ status, body: `event: error\ndata: ${JSON.stringify({ error: { code, message: 'Proto.' } })}\n\n` });
+  for (const [status, code, kind] of [[429, 'rate_limit_exceeded', 4], [400, 'invalid_request', 5], [400, 'safety', 7]]) {
+    const { KIND, TEXT } = last(await bootWith('gemini', () => refused(status, code)).ask('co'));
+    assert.deepStrictEqual([KIND, TEXT], [kind, kind === 7 ? '' : 'Proto.'], code);
+  }
+  // As it answers to a made-up key.
+  const wrong = bootWith('gemini', () => ({ status: 400, body: [{ error: { code: 400, message: 'API key not valid.' } }] }));
+  assert.strictEqual(last(await wrong.ask('co')).KIND, 3);
+  assert.strictEqual((await wrong.page({ type: 'get' })).searchRefused, false, 'it is not about searching');
+  const cut = bootWith('gemini', () => ({ body: gemini([said('Je')]).body.split('event: interaction.completed')[0] }));
+  assert.deepStrictEqual([5, 'Unexpected reply'], (({ KIND, TEXT }) => [KIND, TEXT])(last(await cut.ask('co'))));
+});
+
+test('Gemini: the list of models has only those that can talk', async () => {
+  const phone = bootWith('gemini', () => ({ body: { models: [
+    { name: 'models/gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', supportedGenerationMethods: ['generateContent', 'countTokens'] },
+    { name: 'models/gemini-embedding', displayName: 'Embedding', supportedGenerationMethods: ['embedContent'] }
+  ] } }));
+  assert.deepStrictEqual(await phone.page({ type: 'models' }), { models: [{ id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' }] });
 });

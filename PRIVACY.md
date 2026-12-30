@@ -11,7 +11,7 @@ Skippy, a hobby app, has no server, accounts, ads or analytics, and its author r
 - **Plugins and MCP servers** get what you ask them to do or look up. MCP servers are also asked for their list of tools about once a day.
 - **frankfurter.dev** gets two currency codes when you convert money.
 
-Internet services also see your IP address and handle your data under their own privacy policies. OpenRouter passes your question on to the company that runs the model.
+Internet services also see your IP address and handle your data under their own privacy policies. OpenRouter passes your question on to the company that runs the model. When Gemini searches the web, Google keeps everything it was sent for that answer, and the answer, for 30 days.
 
 ## What is stored
 

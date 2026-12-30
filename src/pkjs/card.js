@@ -45,14 +45,14 @@ const clean = (value) => (typeof value === 'string' || typeof value === 'number'
   ? uncited(String(value)).replace(/(\*\*|__)(\S(?:.*?\S)?)\1/g, '$2').replace(/\s+/g, ' ').trim() : '');
 const fits = (text, bytes) => link.truncate(text, bytes) === text;
 
-function makeRows(rows, text, lang) {
+function makeRows(rows, text, ctx) {
   const lines = rows.map((row) => [clean(row && row.name), clean(row && row.value)]).filter((row) => row[0] || row[1])
     .map((row) => `\t${link.shorten(row[0], row[1] ? 60 : 120)}${row[1] && `\t${link.shorten(row[1], 30)}`}\n`);
   let count = Math.min(lines.length, MAX_ROWS);
   // A long text gives way to the rows.
-  while (!fits(lines.slice(0, count).join('') + text.slice(0, 150), MAX_BYTES)) count -= 1;
+  while (!fits(lines.slice(0, count).join('') + text.slice(0, 150), MAX_BYTES - (ctx.taken || 0))) count -= 1;
   const left = lines.length - count;
-  return lines.slice(0, count).join('') + (left ? `\t${TEXTS[lang].more(left)}\n` : '');
+  return lines.slice(0, count).join('') + (left ? `\t${TEXTS[ctx.lang].more(left)}\n` : '');
 }
 
 // `final` is the text of the answer: with it the question is done.
@@ -64,10 +64,10 @@ function run(args, ctx) {
   let value = clean(args.value);
   // "44%" with the unit "%".
   if (unit && value.endsWith(unit) && /\d\s*$/.test(value.slice(0, -unit.length))) value = value.slice(0, -unit.length).trim();
-  let rows = makeRows(args.rows || [], text, ctx.lang);
+  let rows = makeRows(args.rows || [], text, ctx);
   if (!rows && !value) throw new Error('Give rows or a value, or just answer in words.');
   // What the watch has no room for in large type.
-  if (!rows && !(fits(value, 20) && fits(unit, 16))) rows = makeRows([{ name: `${value} ${unit}` }], text, ctx.lang);
+  if (!rows && !(fits(value, 20) && fits(unit, 16))) rows = makeRows([{ name: `${value} ${unit}` }], text, ctx);
   return {
     content: 'Shown.',
     card: rows ? { CARD: LIST, CAPTION: title, ROWS: rows } : { CARD: VALUE, CAPTION: title, VALUE: value, UNIT: unit },
