@@ -118,6 +118,8 @@ button:disabled { color: var(--muted); }
 .dot { flex: none !important; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--edge); }
 #swatches { flex-wrap: wrap; row-gap: 4px; margin: 6px -16px 0; }
 #swatches label { flex: 0 0 20%; display: flex; align-items: center; justify-content: center; min-height: 48px; }
+/* Its dot stands in the first column, over the colours to choose from. */
+#swatches #follow { flex-basis: 100%; justify-content: flex-start; gap: 16px; padding-left: calc(10% - 16px); }
 #swatches input:checked + .dot { box-shadow: 0 0 0 3px var(--surface), 0 0 0 6px var(--act); }
 
 .seg { gap: 4px; padding: 3px; border-radius: 10px; background: var(--page); }
@@ -224,8 +226,9 @@ ol { margin: 0; padding-left: 20px; }
       </div>
       <div class="part" id="accent" role="radiogroup" data-label="accent">
         <span class="name" data-t="accent"></span>
-        <label class="row"><input type="radio" name="accent" value="pebble"><span data-t="followPebble"></span><span id="followDot" class="dot"></span></label>
-        <div id="swatches" class="pick"></div>
+        <div id="swatches" class="pick">
+          <label id="follow"><input type="radio" name="accent" value="pebble"><span id="followDot" class="dot"></span><span data-t="followPebble"></span></label>
+        </div>
       </div>
       <div class="part">
         <span class="name" data-t="theme"></span>
@@ -571,7 +574,7 @@ function translate(next) {
   document.querySelectorAll('[data-label]').forEach((el) => el.setAttribute('aria-label', t(el.dataset.label)));
   $('key').placeholder = t('keyPaste');
   $('retry').textContent = t('retry');
-  $('swatches').querySelectorAll('input').forEach((el, i) => el.setAttribute('aria-label', TEXT[lang].colours[i]));
+  $('swatches').querySelectorAll('input:not([value=pebble])').forEach((el, i) => el.setAttribute('aria-label', TEXT[lang].colours[i]));
 }
 
 /* Messages. Changes wait in a queue until the phone confirmed them, so a lost one can be sent again. */
