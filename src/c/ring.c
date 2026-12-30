@@ -113,6 +113,12 @@ static void prv_repeat(ClickRecognizerRef recognizer, void *context) {
   }
 }
 
+// As in the system, where Back snoozes an alarm but only closes a reminder.
+static void prv_back(ClickRecognizerRef recognizer, void *context) {
+  if (s_items[s_count - 1].kind == CLOCK_ALARM) prv_repeat(recognizer, context);
+  else prv_close(recognizer, context);
+}
+
 static void prv_silence(ClickRecognizerRef recognizer, void *context) {
   prv_quiet();
   prv_rest();
@@ -129,7 +135,7 @@ static void prv_clicks(void *context) {
   window_single_click_subscribe(BUTTON_ID_UP, prv_repeat);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_silence);
   window_single_click_subscribe(BUTTON_ID_DOWN, prv_close);
-  window_single_click_subscribe(BUTTON_ID_BACK, prv_close);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
 }
 
 static void prv_load(Window *window) {

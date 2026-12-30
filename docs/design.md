@@ -125,6 +125,10 @@ next alarm of the watch itself is only shown and passed over. A tap on a small c
 selects it, on the large one opens it, and elsewhere brings the stone back. Nothing
 needs a tap.
 
+When something rings, Up starts a timer over and lets an alarm or a reminder come
+back in five minutes, Select silences it and Down ends it. Back snoozes an alarm, as
+in the system's alarm window, and ends a timer or a reminder.
+
 LISTEN is the system's voice window. Select ends the recording. So do 15 seconds,
 and on firmware newer than 4.48.4 also two seconds of silence.
 
