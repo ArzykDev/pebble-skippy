@@ -95,7 +95,7 @@ There is no server of ours.
 6. **0.6** what is due next in the launcher. Says so when speech recognition is not
    available or the system has dropped a recording, keeps a recording when a later alarm
    is closed, and no longer loses a timer that ends just as Skippy closes or rings a
-   short one late when it is repeated.
+   short one late when it is repeated. **0.6.1** an alarm waits until a recording is over.
 
 Before publishing: Google's terms allow only its paid Gemini service in apps
 offered in the EEA, and the settings page mentions the free tier.

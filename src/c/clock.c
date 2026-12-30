@@ -1,6 +1,7 @@
 #include "clock.h"
 #include "app.h"
 #include "msg.h"
+#include "ui.h"
 
 #define PERSIST_ITEMS 10  // and the keys after it
 #define PER_KEY 4         // a persist key holds 256 bytes
@@ -8,6 +9,7 @@
 #define LATE_S 3600       // an item found later than this is dropped instead of rung
 #define CLOSE_S 2         // the end of the app takes less, and a wakeup during it is lost
 #define SPACING_S 30      // what PebbleOS keeps between two wakeups
+#define HOLD_S 30         // the longest recording and the wait for its text
 
 static ClockItem s_items[CLOCK_MAX];
 static int s_count;
@@ -55,6 +57,12 @@ static void prv_due(void *context) {
   // The last window is gone: nobody would hear it, and clock_close arms it again.
   if (!window_stack_get_top_window()) return;
   time_t now = time(NULL);
+  // A ring would break the recording off. PebbleOS then starts another one, which hangs if the text
+  // of the first half still arrives.
+  if (ui_listening() && s_count && s_items[0].when <= now && s_items[0].when > now - HOLD_S) {
+    s_timer = app_timer_register(500, prv_due, NULL);
+    return;
+  }
   while (s_count && s_items[0].when <= now) {
     ClockItem item = s_items[0];
     prv_remove_at(0);
@@ -64,6 +72,7 @@ static void prv_due(void *context) {
 }
 
 static void prv_wakeup(WakeupId id, int32_t cookie) {
+  if (s_timer) app_timer_cancel(s_timer);
   prv_due(NULL);
 }
 

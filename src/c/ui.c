@@ -1003,6 +1003,10 @@ void ui_push(void) {
   window_stack_push(s_window, true);
 }
 
+bool ui_listening(void) {
+  return s_view == VIEW_LISTEN;
+}
+
 bool ui_home(void) {
   return s_view == VIEW_HOME || prv_run_out(s_view);
 }
