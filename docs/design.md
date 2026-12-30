@@ -10,26 +10,16 @@ There is no server of ours.
   alternatives in settings. Accent colour and dark mode follow the watch's own
   settings and can be overridden.
 - **Voice:** Pebble dictation (`dictation_session_*`, confirmation and error
-  dialogs off) with our own look: the system pushes its voice window on the
-  app's window stack, so a layer of ours lies over it. If a firmware ever puts
-  that window elsewhere, the system's look comes back by itself. The assistant
-  does not follow the real loudness, which dictation does not report.
-- **Drawing while the watch records:** the system packs the voice at a lower
-  priority than the app, so an app that draws all the time loses it. Measured on
-  a Pebble Time 2, 5 seconds each, sound that reached the phone:
-
-  | One drawing | A new one every | Arrived |
-  |---|---|---|
-  | 26 ms (as long as 0.4.0 took) | 33 ms | 2.36 s |
-  | 15 ms (since 0.4.1) | 33 ms | 4.98 s |
-  | 15 ms | 50 ms | 4.96 s |
-  | 15 ms | 66 to 150 ms | 5.00 s |
-
-  So the assistant draws every 66 ms while it listens. Emulators lose no sound
-  and hide this. Not measured on a Pebble Round 2 or a Pebble 2 Duo.
+  dialogs off) with the system's own recording screen, on every watch.
+- **No look of our own while the watch records.** 0.4 had one, a layer over the
+  system's voice window. It hid the system's microphone sign, depended on where the
+  firmware puts that window, and could cost the voice itself: the system packs
+  the sound at a lower priority than the app, so an app that draws all the time
+  loses it. On a Pebble Time 2, 26 ms of drawing every 33 ms lost half of the
+  sound, 15 ms every 66 ms none. Emulators lose none and hide this.
 - **Raw microphone:** not used. It would need a second service that turns speech
   into text (Claude takes no audio), and the system draws a banner over the app.
-  It does arrive whole on a Pebble Time 2 with an iPhone (table above).
+  The sound itself arrives whole on a Pebble Time 2 with an iPhone.
 - **Launch:** holding a quick-launch button starts listening at once. A tap or
   the launcher opens the home stack.
 - **Home stack:** running timers and whatever is due within 15 minutes, then the
@@ -80,8 +70,8 @@ There is no server of ours.
    days or hours, cards the model fills in itself.
 3. **0.3** own MCP servers, also for reading and finishing Todoist tasks, which
    the plugin cannot do. Sign-in with a token or headers.
-4. **0.4** own listening screen over the system's dictation. **0.4.1** draws less
-   while the watch records, because 0.4.0 lost the voice on a real watch.
+4. **0.4** recording starts without a delay, and the stone takes less work to
+   draw. An own listening screen was tried and taken out again in **0.4.2**.
 5. **Later** sign-in through the browser (OAuth) for MCP servers. `Pebble.oauth`
    is only for plugins so far. Possible without a server of ours: the browser
    ends on a `http://localhost` address that does not load, and the user copies
@@ -97,10 +87,8 @@ offered in the EEA, and the settings page mentions the free tier.
 ANSWER while the phone waits for a yes: Up is yes, Down is no, Back cancels the
 whole question.
 
-LISTEN and the start of THINK lie over the system's voice window. The assistant
-rests while the phone gets ready, and only when the watch really records does it
-show "Listening". Select ends the recording. So do 15 seconds, and on firmware
-newer than 4.48.4 also two seconds of silence.
+LISTEN is the system's voice window. Select ends the recording. So do 15 seconds,
+and on firmware newer than 4.48.4 also two seconds of silence.
 
 Back cancels a running request. After a hold launch, Back on an answer or an
 error leaves the app; otherwise it returns to HOME. Select means "talk", and on

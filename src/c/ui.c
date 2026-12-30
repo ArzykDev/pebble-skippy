@@ -29,9 +29,6 @@ typedef struct {
 static Window *s_window;
 static Layer *s_canvas;
 static DictationSession *s_dictation;
-static Layer *s_cover;                     // our look over the system's voice window
-static ClickConfigProvider s_idle_clicks;  // the buttons of that window while it does not record
-static bool s_recording;
 static View s_view;
 static bool s_leave_on_back;  // opened by holding a button: Back on the answer leaves the app
 
@@ -93,7 +90,8 @@ static void prv_move_orb(bool jump) {
   bool big = size.h >= 200;
   OrbState state;
   switch (s_view) {
-    case VIEW_LISTEN: state = s_recording ? ORB_LISTENING : ORB_IDLE; y = size.h * 42 / 100; k = big ? 100 : 75; break;
+    // Seen only while the system's voice window comes and goes.
+    case VIEW_LISTEN: state = ORB_IDLE; y = size.h * 42 / 100; k = big ? 100 : 75; break;
     case VIEW_THINK: state = ORB_THINKING; y = size.h * 64 / 100; k = big ? 100 : 75; break;
     case VIEW_ACT: state = ORB_ACTING; y = size.h * 41 / 100; k = big ? 100 : 75; break;
     case VIEW_CONFIRM:
@@ -561,7 +559,6 @@ static void prv_draw(Layer *layer, GContext *ctx) {
   int h = l.bounds.size.h;
   switch (s_view) {
     case VIEW_HOME: prv_draw_home(ctx, &l); break;
-    case VIEW_LISTEN: prv_draw_labels(ctx, &l, s_recording ? S_LISTENING : "", "", h * 74 / 100); break;
     case VIEW_THINK: prv_draw_question(ctx, &l); break;
     case VIEW_ACT: prv_draw_labels(ctx, &l, s_status, s_detail, h * 72 / 100); break;
     case VIEW_CONFIRM: prv_draw_confirm(ctx, &l); break;
@@ -692,50 +689,9 @@ static void prv_dictated(DictationSession *session, DictationSessionStatus statu
   }
 }
 
-// Whatever covers the voice window makes the system drop the recording and start a new one afterwards.
-static void prv_interrupted(void) {
-  s_recording = false;
-  s_view = VIEW_LISTEN;
-}
-
-static void prv_focus(bool in_focus) {
-  if (s_cover && window_stack_get_top_window() == layer_get_window(s_cover)) prv_interrupted();
-}
-
-static void prv_draw_cover(Layer *layer, GContext *ctx) {
-  Window *voice = layer_get_window(layer);
-  // A ring above has the orb.
-  if (window_stack_get_top_window() == voice) {
-    if (orb_animate(layer)) prv_interrupted();
-    // Nothing reports when the recording starts and ends, but only then does Select do something there.
-    bool recording = window_get_click_config_provider(voice) != s_idle_clicks;
-    if (recording) s_view = VIEW_LISTEN;
-    else if (s_recording) s_view = VIEW_THINK;
-    s_recording = recording;
-    prv_move_orb(false);
-  }
-  graphics_context_set_fill_color(ctx, g_theme.bg);
-  graphics_fill_rect(ctx, layer_get_bounds(layer), 0, GCornerNone);
-  prv_draw(layer, ctx);
-}
-
-// The system puts its voice window on the app's own stack, so a layer of ours can lie over it.
-static void prv_cover(void) {
-  Window *voice = window_stack_get_top_window();
-  if (voice == s_window) return;  // it went elsewhere: the system's look stays
-  Layer *root = window_get_root_layer(voice);
-  if (!s_cover) {
-    s_cover = layer_create(layer_get_bounds(root));
-    layer_set_update_proc(s_cover, prv_draw_cover);
-  }
-  s_idle_clicks = window_get_click_config_provider(voice);
-  layer_add_child(root, s_cover);
-}
-
 void ui_listen(void) {
   msg_cancel();
   s_question[0] = '\0';
-  s_recording = false;
   prv_show(VIEW_LISTEN);
   // Fails without a phone, so it is made when needed and not at launch.
   if (!s_dictation) s_dictation = dictation_session_create(sizeof(s_question), prv_dictated, NULL);
@@ -743,14 +699,11 @@ void ui_listen(void) {
     prv_show_error(ERR_NO_PHONE, "");
     return;
   }
-  // The system sets its window up anew each time and would leave the layer with a stale parent.
-  if (s_cover) layer_remove_from_parent(s_cover);
   dictation_session_enable_confirmation(s_dictation, false);
   dictation_session_enable_error_dialogs(s_dictation, false);
   // Without a phone it only returns this and never calls back.
   DictationSessionStatus status = dictation_session_start(s_dictation);
-  if (status == DictationSessionStatusSuccess) prv_cover();
-  else prv_dictated(s_dictation, status, NULL, NULL);
+  if (status != DictationSessionStatusSuccess) prv_dictated(s_dictation, status, NULL, NULL);
 }
 
 // ------------------------------------------------------------ from the phone
@@ -1002,7 +955,6 @@ static void prv_disappear(Window *window) {
 
 static void prv_unload(Window *window) {
   orb_animate(NULL);
-  if (s_cover) layer_destroy(s_cover);  // before the window it lies in
   if (s_dictation) dictation_session_destroy(s_dictation);
   prv_show_bar(false);
   layer_destroy(s_canvas);
@@ -1023,7 +975,6 @@ void ui_push(void) {
   window_set_window_handlers(s_window, (WindowHandlers){
     .load = prv_load, .appear = prv_appear, .disappear = prv_disappear, .unload = prv_unload,
   });
-  app_focus_service_subscribe_handlers((AppFocusHandlers){ .did_focus = prv_focus });
   window_stack_push(s_window, true);
 }
 

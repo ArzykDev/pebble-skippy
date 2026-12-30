@@ -2,9 +2,6 @@
 #include "app.h"
 
 #define FRAME_MS PBL_IF_COLOR_ELSE(33, 66)
-// The system packs the voice only while the app rests. On a Time 2, 26 ms of drawing in every frame lost half of
-// the sound and 15 ms lost none, so this leaves room. shortcut: a guess on flint, measure it on a real one.
-#define LISTEN_MS PBL_IF_COLOR_ELSE(66, 133)
 #define TRANSITION_S 0.38f
 #define IDLE_S 5  // a still orb after this saves the battery
 #define TAU 6.2831853f
@@ -33,7 +30,7 @@ static float prv_mod(float v, float m) {
   return v - m * (int)(v / m);
 }
 
-// Stands in for a voice level: dictation does not give one.
+// Moves like a voice level.
 static float prv_level(float t, int i) {
   float v = (.5f + .5f * prv_sin(t * 2.3f)) * (.45f + .55f * prv_abs(prv_sin(t * 7.1f + i * 1.7f))) *
             (.6f + .4f * prv_sin(t * 3.7f + i * 2.9f)) * 1.35f;
@@ -397,24 +394,18 @@ void orb_draw(GContext *ctx) {
   graphics_context_set_stroke_width(ctx, 1);
 }
 
-static int prv_frame_ms(void) {
-  return s_state == ORB_LISTENING ? LISTEN_MS : FRAME_MS;
-}
-
 static void prv_frame(void *context) {
   s_timer = NULL;
-  // A window of the system may have come up over ours, which nobody reports.
-  if (s_layer && layer_get_window(s_layer) != window_stack_get_top_window()) s_layer = NULL;
   if (!s_layer) return;
-  s_t += prv_frame_ms() / 1000.0f;
+  s_t += FRAME_MS / 1000.0f;
   layer_mark_dirty(s_layer);
   bool still = s_state == ORB_IDLE || s_state == ORB_ANSWERING || s_state == ORB_ERROR;
   if (still && s_t - s_since > IDLE_S) return;
-  s_timer = app_timer_register(prv_frame_ms(), prv_frame, NULL);
+  s_timer = app_timer_register(FRAME_MS, prv_frame, NULL);
 }
 
 static void prv_run(void) {
-  if (s_layer && !s_timer) s_timer = app_timer_register(prv_frame_ms(), prv_frame, NULL);
+  if (s_layer && !s_timer) s_timer = app_timer_register(FRAME_MS, prv_frame, NULL);
 }
 
 void orb_set(OrbState state, GPoint center, int percent) {
@@ -439,10 +430,8 @@ void orb_set_icon(GDrawCommandImage *icon) {
   s_icon = icon;
 }
 
-bool orb_animate(Layer *layer) {
-  if (layer == s_layer) return false;
+void orb_animate(Layer *layer) {
   s_layer = layer;
   s_since = s_t - TRANSITION_S;
   prv_run();
-  return true;
 }

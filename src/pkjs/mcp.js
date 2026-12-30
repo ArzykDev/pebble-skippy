@@ -8,7 +8,7 @@ const storage = require('./storage');
 const VERSION = '2026-07-28';
 // Servers up to this version want a handshake first, and most still do.
 const OLD_VERSION = '2025-11-25';
-const CLIENT = { name: 'Skippy', version: '0.4.1' };
+const CLIENT = { name: 'Skippy', version: '0.4.2' };
 const META = {
   'io.modelcontextprotocol/protocolVersion': VERSION,
   'io.modelcontextprotocol/clientInfo': CLIENT,

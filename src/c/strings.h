@@ -4,7 +4,6 @@
 
 #define S_ASK tr("Ask me anything", "Zeptej se na cokoli")
 #define S_SETUP tr("Set me up in the Pebble app", "Nastav mě v aplikaci Pebble")
-#define S_LISTENING tr("Listening", "Poslouchám")
 #define S_LAST_ANSWER tr("Last answer", "Poslední odpověď")
 #define S_TIMER tr("Timer", "Časovač")
 #define S_ALARM tr("Alarm", "Budík")
