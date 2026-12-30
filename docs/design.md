@@ -115,6 +115,16 @@ There is no server of ours.
 ANSWER while the phone waits for a yes: Up is yes, Down is no, Back cancels the
 whole question.
 
+On HOME, Up and Down go round in a circle: the stone, then the cards from the first
+to the last. With the stone in sight Select talks. On a card the stone is gone, the
+card is in the middle beside the Select button, and a half circle at the edge says,
+as in the system's notifications, that Select opens it: a timer, an alarm or a
+reminder can be cancelled, the last answer is shown again. The selection stays with
+its card when the order changes, and the stone comes back when the card is gone. The
+next alarm of the watch itself is only shown and passed over. A tap on a small card
+selects it, on the large one opens it, and elsewhere brings the stone back. Nothing
+needs a tap.
+
 LISTEN is the system's voice window. Select ends the recording. So do 15 seconds,
 and on firmware newer than 4.48.4 also two seconds of silence.
 
@@ -122,8 +132,8 @@ Once the phone has reported that something is missing (`READY` 0), HOME says to 
 Skippy up in the Pebble app, and Select says where instead of listening.
 
 Back cancels a running request. After a hold launch, Back on an answer or an
-error leaves the app; otherwise it returns to HOME. Select means "talk", and on
-an error it asks the same question again where that can help.
+error leaves the app; otherwise it returns to HOME. Except on a card, Select
+means "talk", and on an error it asks the same question again where that can help.
 
 ## Messages
 

@@ -400,7 +400,8 @@ static void prv_frame(void *context) {
   s_t += FRAME_MS / 1000.0f;
   layer_mark_dirty(s_layer);
   bool still = s_state == ORB_IDLE || s_state == ORB_ANSWERING || s_state == ORB_ERROR;
-  if (still && s_t - s_since > IDLE_S) return;
+  bool hidden = s_to.y > layer_get_bounds(s_layer).size.h;
+  if (still && s_t - s_since > (hidden ? TRANSITION_S : IDLE_S)) return;
   s_timer = app_timer_register(FRAME_MS, prv_frame, NULL);
 }
 

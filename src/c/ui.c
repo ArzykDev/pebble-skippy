@@ -22,8 +22,8 @@ typedef struct {
 typedef enum { HOME_CLOCK, HOME_ANSWER, HOME_WATCH_ALARM } HomeKind;
 typedef struct {
   HomeKind kind;
-  const ClockItem *item;
   time_t when;
+  ClockItem item;  // a copy, because the list can change behind the cards
 } HomeCard;
 
 static Window *s_window;
@@ -41,7 +41,8 @@ static ErrorKind s_error;
 static char s_error_text[101];
 
 static HomeCard s_cards[CLOCK_MAX + 2];
-static int s_card_count, s_first_card;
+static int s_card_count;
+static int s_card = -1;  // the card Select opens, or -1 for the stone, where it talks
 static int s_scroll, s_scroll_max;
 static GDrawCommandImage *s_icons[ICON_COUNT];
 static GDrawCommandImage *s_pictures[2][10];  // of the weather, large and small
@@ -105,6 +106,7 @@ static void prv_move_orb(bool jump) {
     default:
       state = ORB_IDLE;
       y = prv_hero_home() ? size.h * 42 / 100 : size.h - PBL_IF_ROUND_ELSE(50, big ? 38 : 25);
+      if (s_card >= 0) y = size.h + 50;  // out of sight
       k = prv_hero_home() ? (big ? 100 : 75) : (big ? 62 : 42);
       break;
   }
@@ -114,14 +116,20 @@ static void prv_move_orb(bool jump) {
 
 // ------------------------------------------------------------ home stack
 
-static void prv_push_card(HomeCard card) {
-  s_cards[s_card_count++] = card;
+static void prv_push_card(HomeKind kind, time_t when, const ClockItem *item) {
+  HomeCard *card = &s_cards[s_card_count++];
+  memset(card, 0, sizeof(*card));
+  card->kind = kind;
+  card->when = when;
+  if (item) card->item = *item;
 }
 
 static void prv_collect_cards(void) {
   time_t now = time(NULL), soon = now + SOON_S, alarm = 0;
   // Before the first setup it would cover the line that says what to do.
   if (!g_settings.ready || !alarm_service_peek_next(&alarm) || alarm >= now + 86400) alarm = 0;
+  HomeKind kind = s_cards[s_card < 0 ? 0 : s_card].kind;
+  int id = s_cards[s_card < 0 ? 0 : s_card].item.id;
   s_card_count = 0;
   // Running timers and what is due soon, then the last answer, then the rest; each part by time.
   for (int later = 0; later < 2; later++) {
@@ -129,14 +137,17 @@ static void prv_collect_cards(void) {
       const ClockItem *item = i < clock_count() ? clock_get(i) : NULL;
       if (item && (item->kind != CLOCK_TIMER && item->when >= soon) != later) continue;
       if (alarm && (later || alarm < soon) && (!item || alarm < item->when)) {
-        prv_push_card((HomeCard){ HOME_WATCH_ALARM, NULL, alarm });
+        prv_push_card(HOME_WATCH_ALARM, alarm, NULL);
         alarm = 0;
       }
-      if (item) prv_push_card((HomeCard){ HOME_CLOCK, item, item->when });
+      if (item) prv_push_card(HOME_CLOCK, item->when, item);
     }
-    if (!later && s_answer.at > now - ANSWER_KEEP_S && !s_answer.card.set_clock) prv_push_card((HomeCard){ HOME_ANSWER, NULL, 0 });
+    if (!later && s_answer.at > now - ANSWER_KEEP_S && !s_answer.card.set_clock) prv_push_card(HOME_ANSWER, 0, NULL);
   }
-  if (s_first_card >= s_card_count) s_first_card = s_card_count ? s_card_count - 1 : 0;
+  if (s_card < 0) return;
+  // The selection stays with its card. Without it the stone comes back.
+  s_card = s_card_count - 1;
+  while (s_card >= 0 && (s_cards[s_card].kind != kind || s_cards[s_card].item.id != id)) s_card--;
 }
 
 static void prv_countdown(time_t when, char *buf, size_t size) {
@@ -204,7 +215,7 @@ static void prv_card_texts(const HomeCard *card, char *title, size_t title_size,
   sub[0] = value[0] = '\0';
   switch (card->kind) {
     case HOME_CLOCK: {
-      const ClockItem *item = card->item;
+      const ClockItem *item = &card->item;
       copy_text(title, prv_name(item), title_size);
       if (item->kind == CLOCK_TIMER) {
         prv_countdown(item->when, value, value_size);
@@ -302,15 +313,16 @@ static void prv_draw_small_card(GContext *ctx, const Layout *l, const HomeCard *
   if (sub[0]) prv_text(ctx, sub, l->small, GRect(in.origin.x, y + line, in.size.w - value_w, line + 4), g_theme.muted, GTextAlignmentLeft);
 }
 
-static void prv_card_boxes(const Layout *l, GRect *first, GRect *second) {
-#ifdef PBL_ROUND
-  *first = GRect(34, 40, l->bounds.size.w - 68, 78);
-  *second = GRect(30, 125, l->bounds.size.w - 60, 44);
-#else
-  int w = l->bounds.size.w;
-  *first = l->big ? GRect(8, 24, w - 16, 74) : GRect(5, 18, w - 10, 56);
-  *second = l->big ? GRect(8, 105, w - 16, 46) : GRect(5, 79, w - 10, 36);
-#endif
+// The large card, or the small one before (-1) or after it (1). A selected card is in the middle, beside
+// the Select button, otherwise the first one is at the top and leaves the stone its place.
+static GRect prv_card_box(const Layout *l, int place) {
+  bool selected = s_card >= 0;
+  int side = PBL_IF_ROUND_ELSE(selected ? (place ? 42 : 22) : (place ? 30 : 34), l->big ? 8 : 5);
+  int top = PBL_IF_ROUND_ELSE(40, l->big ? 24 : 18), gap = l->big ? 7 : 5;
+  int large = PBL_IF_ROUND_ELSE(78, l->big ? 74 : 56), small = PBL_IF_ROUND_ELSE(44, l->big ? 46 : 36);
+  int y = top + (selected && place >= 0 ? small + gap : 0) + (place > 0 ? large + gap : 0);
+  int aside = PBL_IF_ROUND_ELSE(0, selected && !place ? (l->big ? 4 : 3) : 0);  // makes room for the mark
+  return GRect(side - aside, y, l->bounds.size.w - 2 * side, place ? small : large);
 }
 
 static void prv_draw_home(GContext *ctx, const Layout *l) {
@@ -320,10 +332,16 @@ static void prv_draw_home(GContext *ctx, const Layout *l) {
              g_theme.fg, GTextAlignmentCenter);
     return;
   }
-  GRect first, second;
-  prv_card_boxes(l, &first, &second);
-  prv_draw_big_card(ctx, l, &s_cards[s_first_card], first);
-  if (s_first_card + 1 < s_card_count) prv_draw_small_card(ctx, l, &s_cards[s_first_card + 1], second);
+  int large = s_card < 0 ? 0 : s_card;
+  prv_draw_big_card(ctx, l, &s_cards[large], prv_card_box(l, 0));
+  if (large > 0) prv_draw_small_card(ctx, l, &s_cards[large - 1], prv_card_box(l, -1));
+  if (large + 1 < s_card_count) prv_draw_small_card(ctx, l, &s_cards[large + 1], prv_card_box(l, 1));
+  if (s_card >= 0) {
+    // The mark with which the system says, as in notifications, that Select has something to offer.
+    // shortcut: also on the right when the watch is set to left-handed, until the SDK tells apps about it
+    graphics_context_set_fill_color(ctx, g_theme.fg);
+    graphics_fill_circle(ctx, GPoint(l->bounds.size.w + (l->big ? 4 : 8), l->bounds.size.h / 2), PBL_IF_ROUND_ELSE(12, 13));
+  }
 }
 
 static void prv_draw_question(GContext *ctx, const Layout *l) {
@@ -601,9 +619,8 @@ static void prv_draw(Layer *layer, GContext *ctx) {
 
 static void prv_tick(struct tm *now, TimeUnits changed) {
   if (s_view == VIEW_HOME) {
-    bool hero = prv_hero_home();
     prv_collect_cards();
-    if (hero != prv_hero_home()) prv_move_orb(false);
+    prv_move_orb(false);
   }
   layer_mark_dirty(s_canvas);
 }
@@ -646,6 +663,7 @@ static bool prv_run_out(View view) {
 
 static void prv_show(View view) {
   if (prv_run_out(view)) view = VIEW_HOME;
+  if (s_view != VIEW_HOME) s_card = -1;
   s_view = view;
   // The ring window shares the orb and the tick with this one, which catches up when it appears again.
   if (window_stack_get_top_window() != s_window) return;
@@ -655,7 +673,7 @@ static void prv_show(View view) {
   if (view == VIEW_HOME) prv_collect_cards();
   bool seconds = view == VIEW_ANSWER && s_answer.card.card == CARD_COUNTDOWN;
   for (int i = 0; view == VIEW_HOME && i < s_card_count; i++) {
-    seconds |= s_cards[i].kind == HOME_CLOCK && s_cards[i].item->kind == CLOCK_TIMER;
+    seconds |= s_cards[i].kind == HOME_CLOCK && s_cards[i].item.kind == CLOCK_TIMER;
   }
   tick_timer_service_subscribe(seconds ? SECOND_UNIT : MINUTE_UNIT, prv_tick);
   prv_move_orb(false);
@@ -826,28 +844,34 @@ MsgHandlers ui_handlers(void) {
 
 static void prv_menu_done(ActionMenu *menu, const ActionMenuItem *action, void *context) {
   int id = (int)(uintptr_t)action_menu_item_get_action_data(action);
-  if (id) {
-    clock_remove(id, 0);
-    vibes_short_pulse();
-    prv_show(VIEW_HOME);
-  } else {
-    s_scroll = 0;
-    s_answer.card.more = false;  // it was cancelled before the rest came
-    prv_show(VIEW_ANSWER);
-  }
+  // It may have rung in the meantime.
+  if (clock_remove(id, 0) == CLOCK_OK) vibes_short_pulse();
+  prv_show(VIEW_HOME);
 }
 
 static void prv_menu_closed(ActionMenu *menu, const ActionMenuItem *action, void *context) {
   action_menu_hierarchy_destroy(action_menu_get_root_level(menu), NULL, NULL);
 }
 
-// What can be done with the card on top without speaking.
-static void prv_card_menu(void) {
-  if (s_first_card >= s_card_count || s_cards[s_first_card].kind == HOME_WATCH_ALARM) return;
-  const HomeCard *card = &s_cards[s_first_card];
+static void prv_pick_card(int card) {
+  s_card = card;
+  prv_move_orb(false);
+  layer_mark_dirty(s_canvas);
+}
+
+static void prv_open_card(void) {
+  const HomeCard *card = &s_cards[s_card];
+  if (card->kind == HOME_ANSWER) {
+    s_scroll = 0;
+    s_leave_on_back = false;
+    s_answer.card.more = false;  // it was cancelled before the rest came
+    prv_show(VIEW_ANSWER);
+    return;
+  }
+  int kind = card->item.kind;
+  const char *cancel = kind == CLOCK_TIMER ? S_CANCEL_TIMER : kind == CLOCK_ALARM ? S_CANCEL_ALARM : S_CANCEL_REMINDER;
   ActionMenuLevel *level = action_menu_level_create(1);
-  bool clock = card->kind == HOME_CLOCK;
-  action_menu_level_add_action(level, clock ? S_CANCEL : S_SHOW, prv_menu_done, (void *)(uintptr_t)(clock ? card->item->id : 0));
+  action_menu_level_add_action(level, cancel, prv_menu_done, (void *)(uintptr_t)card->item.id);
   ActionMenuConfig config = {
     .root_level = level,
     .colors = { .background = g_theme.accent, .foreground = gcolor_legible_over(g_theme.accent) },
@@ -858,6 +882,10 @@ static void prv_card_menu(void) {
 }
 
 static void prv_select(ClickRecognizerRef recognizer, void *context) {
+  if (s_view == VIEW_HOME && s_card >= 0) {
+    prv_open_card();
+    return;
+  }
   // Nobody should speak for nothing. A held button still listens, because this can be out of date at launch.
   if (!g_settings.ready && (s_view == VIEW_HOME || s_view == VIEW_ERROR)) {
     prv_show_error(ERR_NO_KEY, "");
@@ -868,10 +896,6 @@ static void prv_select(ClickRecognizerRef recognizer, void *context) {
   else ui_listen();
 }
 
-static void prv_select_long(ClickRecognizerRef recognizer, void *context) {
-  if (s_view == VIEW_HOME) prv_card_menu();
-}
-
 static void prv_scroll_to(int offset) {
   s_scroll = offset < 0 ? 0 : offset > s_scroll_max ? s_scroll_max : offset;
   layer_mark_dirty(s_canvas);
@@ -880,18 +904,23 @@ static void prv_scroll_to(int offset) {
 static void prv_step(int by) {
   if (s_view == VIEW_ANSWER) {
     prv_scroll_to(s_scroll + by * layer_get_bounds(s_canvas).size.h / 4);
-  } else if (s_view == VIEW_HOME && s_first_card + by >= 0 && s_first_card + by < s_card_count) {
-    s_first_card += by;
-    layer_mark_dirty(s_canvas);
+  } else if (s_view == VIEW_HOME) {
+    // Around in a circle: the stone, then the cards from the first to the last. Only the system can
+    // change the watch's own alarm, so there is nothing to select it for.
+    int card = s_card, places = s_card_count + 1;
+    do card = (card + 1 + by + places) % places - 1;
+    while (card >= 0 && s_cards[card].kind == HOME_WATCH_ALARM);
+    prv_pick_card(card);
   }
 }
 
+// Holding the button scrolls an answer, but would only run in circles on home.
 static void prv_up(ClickRecognizerRef recognizer, void *context) {
-  prv_step(-1);
+  if (s_view != VIEW_HOME || !click_recognizer_is_repeating(recognizer)) prv_step(-1);
 }
 
 static void prv_down(ClickRecognizerRef recognizer, void *context) {
-  prv_step(1);
+  if (s_view != VIEW_HOME || !click_recognizer_is_repeating(recognizer)) prv_step(1);
 }
 
 static void prv_go_back(void) {
@@ -909,7 +938,6 @@ static void prv_back(ClickRecognizerRef recognizer, void *context) {
 
 static void prv_clicks(void *context) {
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_select);
-  window_long_click_subscribe(BUTTON_ID_SELECT, 500, prv_select_long, NULL);
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 150, prv_up);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 150, prv_down);
   window_single_click_subscribe(BUTTON_ID_BACK, prv_back);
@@ -947,14 +975,18 @@ static void prv_tap(const Recognizer *recognizer, RecognizerEvent event) {
   if (s_view == VIEW_HOME && !prv_hero_home()) {
     GPoint at = tap_recognizer_get_tap_point(recognizer);
     Layout l = prv_layout();
-    GRect first, second;
-    prv_card_boxes(&l, &first, &second);
-    if (grect_contains_point(&first, &at)) {
-      prv_card_menu();
+    for (int place = -1; place <= 1; place++) {
+      int card = (s_card < 0 ? 0 : s_card) + place;
+      GRect box = prv_card_box(&l, place);
+      if (!place && s_card >= 0) box.size.w = l.bounds.size.w - box.origin.x;  // the mark as well
+      if (card < 0 || card >= s_card_count || !grect_contains_point(&box, &at)) continue;
+      if (s_cards[card].kind == HOME_WATCH_ALARM) return;
+      prv_pick_card(card);
+      if (!place) prv_open_card();
       return;
     }
-    if (grect_contains_point(&second, &at)) {
-      prv_step(1);
+    if (s_card >= 0) {
+      prv_pick_card(-1);
       return;
     }
   }
@@ -1038,7 +1070,7 @@ bool ui_home(void) {
 }
 
 bool ui_idle(void) {
-  return ui_home() && window_stack_get_top_window() == s_window;
+  return ui_home() && s_card < 0 && window_stack_get_top_window() == s_window;
 }
 
 // ------------------------------------------------------------ the row in the launcher

@@ -15,7 +15,7 @@ Your own key from an AI provider: Anthropic, OpenRouter, Google Gemini, OpenAI, 
 
 SETTING IT UP
 1. Open Skippy's settings in the Pebble app, pick a provider, paste your key and press Test. The first time, the Pebble app has to allow the connection: tap Review in the bar that appears, allow it, then press Test again.
-2. Open Skippy on the watch, press Select and ask. Press Select again when you finish.
+2. Open Skippy on the watch, press Select and ask. Press Select again when you finish. Up and Down pick a timer, an alarm or the last answer. Select then offers to cancel it, or shows the answer again.
 3. If it mishears you, set your language in the Pebble app under Settings, Speech Recognition. To ask faster, put Skippy on a Quick Launch button and hold it.
 
 GOOD TO KNOW
