@@ -10,6 +10,8 @@
 #define S_REMINDER tr("Reminder", "Připomínka")
 #define S_WATCH_ALARM tr("Watch alarm", "Budík v hodinkách")
 #define S_TIMER_DONE tr("Time's up", "Čas vypršel")
+#define S_TIMER_AGAIN tr("Timer started again", "Časovač běží znovu")
+#define S_SNOOZED tr("Snoozed for 5 minutes", "Odloženo o 5 minut")
 #define S_CANCEL_TIMER tr("Cancel timer", "Zrušit časovač")
 #define S_CANCEL_ALARM tr("Cancel alarm", "Zrušit budík")
 #define S_CANCEL_REMINDER tr("Cancel reminder", "Zrušit připomínku")

@@ -196,6 +196,11 @@
         },
         {
           "type": "raw",
+          "name": "DONE",
+          "file": "images/done.pdc"
+        },
+        {
+          "type": "raw",
           "name": "ICON_MONEY",
           "file": "images/money.pdc"
         },

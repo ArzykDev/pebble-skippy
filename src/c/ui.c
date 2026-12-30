@@ -1069,10 +1069,6 @@ bool ui_home(void) {
   return s_view == VIEW_HOME || prv_run_out(s_view);
 }
 
-bool ui_idle(void) {
-  return ui_home() && s_card < 0 && window_stack_get_top_window() == s_window;
-}
-
 // ------------------------------------------------------------ the row in the launcher
 
 // The launcher shows the first of these that is not over yet. It works out what is in braces

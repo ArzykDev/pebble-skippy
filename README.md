@@ -110,8 +110,8 @@ and phone. `store/` has the text and pictures for the appstore.
 
 ## Licence
 
-The money, clock, calendar, weather, check mark, snooze and dismiss pictures are
+The star, money, clock, calendar, weather, check mark, snooze and dismiss pictures are
 system icons from [PebbleOS](https://github.com/coredevices/PebbleOS), under the
-[Apache License 2.0](LICENSE-APACHE). The first four were changed: they are converted to
+[Apache License 2.0](LICENSE-APACHE). The first five were changed: they are converted to
 PDC from the SVG sources in `resources/icon-src/`. Everything else, also `home.svg`, is
 under the [MIT licence](LICENSE).

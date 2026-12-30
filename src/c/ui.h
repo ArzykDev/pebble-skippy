@@ -8,9 +8,7 @@ void ui_listen(void);
 bool ui_listening(void);
 // Puts the icon for a kind of work into the orb.
 void ui_set_icon(MsgIcon icon);
-// Home is on the screen and nothing covers it.
-bool ui_idle(void);
-// The same, but something may cover it.
+// Home is on the screen, though something may cover it.
 bool ui_home(void);
 // Tells the launcher what is due next.
 void ui_glance(void);

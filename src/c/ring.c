@@ -7,7 +7,7 @@
 #define PULSE_MS 2500
 #define PULSES 72  // three minutes, then it only counts
 #define SNOOZE_S 300
-#define LEAVE_MS 2000
+#define NOTICE_MS 2000
 
 static Window *s_window;
 static Layer *s_canvas;
@@ -18,6 +18,10 @@ static int s_pulses;
 // Everything that rings and was not dismissed. The newest is last and on the screen.
 static ClockItem s_items[CLOCK_MAX];
 static int s_count;
+// Says for a moment what Up or Back has done.
+static Window *s_notice;
+static const char *s_notice_text;
+static AppTimer *s_notice_timer;
 
 static const uint32_t PATTERN[] = { 400, 200, 400, 200, 600 };
 
@@ -77,6 +81,16 @@ static void prv_start(void) {
   prv_buzz(NULL);
 }
 
+// Takes the window away, and the app with it when it was only started to ring.
+static void prv_finish(Window *window) {
+  if (launch_reason() == APP_LAUNCH_WAKEUP && ui_home() && !clock_soon()) {
+    exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);
+    window_stack_pop_all(true);
+  } else {
+    window_stack_remove(window, true);
+  }
+}
+
 static void prv_close(ClickRecognizerRef recognizer, void *context) {
   if (s_count > 1) {
     s_count--;
@@ -84,32 +98,85 @@ static void prv_close(ClickRecognizerRef recognizer, void *context) {
     return;
   }
   prv_quiet();
-  if (launch_reason() == APP_LAUNCH_WAKEUP && ui_home() && !clock_soon()) {
-    exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);
-    window_stack_pop_all(true);
-  } else {
-    window_stack_remove(s_window, true);
-  }
+  prv_finish(s_window);
 }
 
-static void prv_leave(void *context) {
-  if (!ui_idle() || clock_soon()) return;
-  exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);
-  window_stack_pop_all(true);
+// ------------------------------------------------------------ the notice
+
+static void prv_notice_draw(Layer *layer, GContext *ctx) {
+  GRect bounds = layer_get_bounds(layer);
+  bool big = bounds.size.h >= 200;
+  int margin = PBL_IF_ROUND_ELSE(28, 6), gap = big ? 8 : 2;
+  GFont font = fonts_get_system_font(big ? FONT_KEY_GOTHIC_28_BOLD : FONT_KEY_GOTHIC_24_BOLD);
+  GRect text = GRect(margin, 0, bounds.size.w - 2 * margin, 100);
+  text.size.h = graphics_text_layout_get_content_size(s_notice_text, font, text, GTextOverflowModeWordWrap, GTextAlignmentCenter).h + 8;
+  int y = (bounds.size.h - 80 - gap - text.size.h) / 2;
+  text.origin.y = y + 80 + gap;
+  GColor back = PBL_IF_COLOR_ELSE(g_theme.accent, GColorWhite);
+  graphics_context_set_fill_color(ctx, back);
+  graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+  GDrawCommandImage *picture = gdraw_command_image_create_with_resource(RESOURCE_ID_DONE);
+  if (picture) {
+    gdraw_command_image_draw(ctx, picture, GPoint((bounds.size.w - 80) / 2, y));
+    gdraw_command_image_destroy(picture);
+  }
+  graphics_context_set_text_color(ctx, gcolor_legible_over(back));
+  graphics_draw_text(ctx, s_notice_text, font, text, GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
 }
+
+static void prv_notice_over(void *context) {
+  s_notice_timer = NULL;
+  prv_finish(s_notice);
+}
+
+static void prv_notice_back(ClickRecognizerRef recognizer, void *context) {
+  app_timer_cancel(s_notice_timer);
+  prv_notice_over(NULL);
+}
+
+// Any other button means that there is more to do, so the app stays.
+static void prv_notice_stay(ClickRecognizerRef recognizer, void *context) {
+  window_stack_remove(s_notice, true);
+}
+
+static void prv_notice_clicks(void *context) {
+  window_single_click_subscribe(BUTTON_ID_UP, prv_notice_stay);
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_notice_stay);
+  window_single_click_subscribe(BUTTON_ID_DOWN, prv_notice_stay);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_notice_back);
+}
+
+static void prv_notice_unload(Window *window) {
+  if (s_notice_timer) app_timer_cancel(s_notice_timer);
+  s_notice_timer = NULL;
+  window_destroy(s_notice);
+  s_notice = NULL;
+}
+
+static void prv_notice(const char *text) {
+  s_notice_text = text;
+  s_notice = window_create();
+  layer_set_update_proc(window_get_root_layer(s_notice), prv_notice_draw);
+  window_set_click_config_provider(s_notice, prv_notice_clicks);
+  window_set_window_handlers(s_notice, (WindowHandlers){ .unload = prv_notice_unload });
+  window_stack_push(s_notice, true);
+  s_notice_timer = app_timer_register(NOTICE_MS, prv_notice_over, NULL);
+}
+
+// ------------------------------------------------------------ buttons
 
 // A timer starts over, an alarm or reminder comes back in five minutes.
 static void prv_repeat(ClickRecognizerRef recognizer, void *context) {
   const ClockItem *item = &s_items[s_count - 1];
-  int32_t length = item->kind == CLOCK_TIMER && item->duration > 0 ? item->duration : SNOOZE_S;
-  if (clock_add(item->kind, time(NULL) + length, item->duration, item->label) != CLOCK_OK) {
+  bool again = item->kind == CLOCK_TIMER && item->duration > 0;
+  if (clock_add(item->kind, time(NULL) + (again ? item->duration : SNOOZE_S), item->duration, item->label) != CLOCK_OK) {
     vibes_double_pulse();
-  } else if (s_count == 1 && launch_reason() == APP_LAUNCH_WAKEUP) {
-    // Home shows the new time for a moment, and the phone hears of it for the timeline.
-    window_stack_remove(s_window, true);
-    app_timer_register(LEAVE_MS, prv_leave, NULL);
-  } else {
+  } else if (s_count > 1) {
     prv_close(NULL, NULL);
+  } else {
+    // Meanwhile the phone hears of the new time for the timeline.
+    prv_notice(again ? S_TIMER_AGAIN : S_SNOOZED);
+    window_stack_remove(s_window, true);
   }
 }
 
@@ -190,6 +257,7 @@ void ring_push(const ClockItem *item) {
     s_window = window_create();
     window_set_window_handlers(s_window, (WindowHandlers){ .load = prv_load, .appear = prv_appear, .disappear = prv_disappear, .unload = prv_unload });
     window_stack_push(s_window, true);
+    if (s_notice) window_stack_remove(s_notice, false);
   }
   prv_start();
 }

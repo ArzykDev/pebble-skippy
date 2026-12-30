@@ -127,7 +127,10 @@ needs a tap.
 
 When something rings, Up starts a timer over and lets an alarm or a reminder come
 back in five minutes, Select silences it and Down ends it. Back snoozes an alarm, as
-in the system's alarm window, and ends a timer or a reminder.
+in the system's alarm window, and ends a timer or a reminder. What comes back is said
+on a full screen for two seconds. When Skippy was only started to ring, it closes
+after that, or at once with Back; any other button goes to HOME and stays there, so
+that the alarm can be cancelled.
 
 LISTEN is the system's voice window. Select ends the recording. So do 15 seconds,
 and on firmware newer than 4.48.4 also two seconds of silence.
