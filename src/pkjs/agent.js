@@ -1,3 +1,4 @@
+const { uncited } = require('./citations');
 const dates = require('./dates');
 const http = require('./http');
 const link = require('./link');
@@ -75,14 +76,8 @@ function userMessage(question, now) {
 
 // The watch shows plain text.
 function plain(text) {
-  return text
-    .replace(/^\s*```.*$/gm, '')
-    .replace(/`/g, '')
-    // Citations: a bracket with nothing but links, 【1†source】, [1], and bare addresses.
-    .replace(/\s*\((?:\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)[\s,;]*)+\)/g, '')
-    .replace(/\s*【[^】]*】/g, '')
-    .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
-    .replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, '')
+  return uncited(text.replace(/^\s*```.*$/gm, '').replace(/`/g, ''))
+    // Bare addresses.
     .replace(/\s*\(\s*https?:\/\/[^\s)]*\s*\)/g, '')
     .replace(/\s*<?https?:\/\/[^\s>)]*[^\s>).,;:!?]>?/g, '')
     .replace(/^\s*([-*_])(?:\s*\1){2,}\s*$/gm, '')

@@ -133,6 +133,22 @@ test('OpenRouter: text, reasoning and calls from a stream', async () => {
   assert.deepStrictEqual(messages.slice(3).map((message) => message.tool_call_id), ['a', 'b']);
 });
 
+// https://developers.openai.com/api/docs/guides/citation-formatting; GLM wrote them on 2026-12-30.
+test('OpenRouter: citation marks stay out of the answer, the tools and the conversation', async () => {
+  const phone = bootWith('openrouter', script(
+    chunks(call(0, 'a', 'set_timer', JSON.stringify({ seconds: 240, label: 'Čaj \ue200cite\ue202turn1view0\ue201' })), piece({}, 'tool_calls')),
+    chunks(piece({ content: 'Vyšel 11. prosince 2026. \ue200ci' }), piece({ content: 'te\ue202turn672168search7\ue202turn672168search13\ue201\n\n\ue200cite\ue202Česká televize, 2\ue201Stojí' }),
+      piece({ content: ' 5 $\ue200cite\ue202turn0file1\ue202L8-L13\ue201, citelně víc \ue200cite\ue202turn0sea' }), piece({}, 'stop')),
+    chunks(piece({ content: 'Ano.' }, 'stop'))
+  ));
+  const sent = await phone.ask('kdy vyšel');
+  const answer = 'Vyšel 11. prosince 2026.\n\nStojí 5 $, citelně víc';
+  assert.strictEqual(last(sent).TEXT, answer);
+  assert.strictEqual(sent.find((message) => message.OP === 14).TEXT, 'Čaj');
+  await phone.ask('určitě?');
+  assert.strictEqual(phone.requests[2].body.messages[4].content, answer);
+});
+
 test('Gemini: every call has the number 0, and its signature goes back', async () => {
   const signature = { extra_content: { google: { thought_signature: 'c2ln' } } };
   const phone = bootWith('gemini', script(

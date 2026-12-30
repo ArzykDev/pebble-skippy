@@ -454,6 +454,7 @@ test('Markdown and citations are taken out of the answer', () => {
     'Prší ([chmi.cz](https://chmi.cz/a), [b](http://b)).': 'Prší.',
     'Prší [1][2], víc na https://chmi.cz/a?b=c.': 'Prší, víc na.',
     'Prší【1†zdroj】.': 'Prší.',
+    'Prší.[[1]](https://x.ai/a)[[2]](https://x.ai/b) Kniha [1984](https://a.cz) [2](https://b.cz)': 'Prší. Kniha 1984',
     '-5 °C\n---\nkonec': '-5 °C\n\nkonec'
   };
   Object.keys(cases).forEach((source) => assert.strictEqual(plain(source), cases[source]));

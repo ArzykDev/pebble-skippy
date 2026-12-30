@@ -1,3 +1,4 @@
+const { unmarked } = require('./citations');
 const http = require('./http');
 
 const SEARCH = { type: 'openrouter:web_search', parameters: { max_results: 3 } };
@@ -69,7 +70,7 @@ function parseCall(call) {
   const target = call.function || {};
   const parsed = { id: call.id, name: target.name };
   try {
-    parsed.args = JSON.parse(target.arguments || '{}');
+    parsed.args = JSON.parse(target.arguments || '{}', (key, value) => (typeof value === 'string' ? unmarked(value) : value));
   } catch (error) {
     parsed.error = 'The arguments were not valid JSON. Call the tool again with valid JSON.';
   }
@@ -122,9 +123,10 @@ function turn(config, conversation, tools, signal) {
     const message = choice.message;
     if (message.refusal || choice.finish_reason === 'content_filter') throw http.failure(7);
     const calls = message.tool_calls || [];
-    const text = textOf(message.content);
-    // Kept as it came: some providers hide fields in it that they want back. An empty message
-    // would be rejected when it is sent back.
+    const text = unmarked(textOf(message.content));
+    // Kept as it came, but for the marks in its text, which the model would copy: some providers hide
+    // fields in it that they want back. An empty message would be rejected when it is sent back.
+    if (typeof message.content === 'string') message.content = text || null;
     if (calls.length || text) conversation.messages.push(message);
     if (calls.length) return { done: false, calls: calls.map(parseCall) };
     return { done: true, text: text };

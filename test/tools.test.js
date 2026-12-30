@@ -177,7 +177,7 @@ test('show_card: a list or a value of the model', async (t) => {
     content: 'Shown.', final: '', card: { CARD: 1, CAPTION: 'Zámek', VALUE: '44', UNIT: '%' }
   });
   const step = 'Vejce rozšlehej s mlékem a solí, postupně přidej mouku a vymíchej dohladka';
-  assert.strictEqual((await show({ title: 'Recept', rows: [{ name: `**${step}** [1]` }], text: '' })).card.ROWS, `\t${step}\n`);
+  assert.strictEqual((await show({ title: 'Recept', rows: [{ name: `**${step}** [1] ([ct24.cz](https://ct24.cz/a_(b)))` }], text: '' })).card.ROWS, `\t${step}\n`);
   const row = async (value, unit) => (await show({ title: 'x', value: value, unit: unit, text: '' })).card.ROWS;
   assert.strictEqual(await row('Praha, Brno a Ostrava'), '\tPraha, Brno a Ostrava\n', 'too long for large type');
   assert.strictEqual(await row('1,4', 'milionů obyvatel'), '\t1,4 milionů obyvatel\n');

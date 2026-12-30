@@ -1,4 +1,5 @@
 // The model's last word together with a card of its own choice: a list or one large value.
+const { uncited } = require('./citations');
 const link = require('./link');
 
 const VALUE = 1;
@@ -41,7 +42,7 @@ const definition = {
 };
 
 const clean = (value) => (typeof value === 'string' || typeof value === 'number'
-  ? String(value).replace(/(\*\*|__)(\S(?:.*?\S)?)\1/g, '$2').replace(/\s*\[\d+\]|\s*【[^】]*】/g, '').replace(/\s+/g, ' ').trim() : '');
+  ? uncited(String(value)).replace(/(\*\*|__)(\S(?:.*?\S)?)\1/g, '$2').replace(/\s+/g, ' ').trim() : '');
 const fits = (text, bytes) => link.truncate(text, bytes) === text;
 
 function makeRows(rows, text, lang) {
